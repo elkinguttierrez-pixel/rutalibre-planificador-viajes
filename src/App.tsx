@@ -18,6 +18,7 @@ import { LiveTripHud } from './components/LiveTripHud';
 import { LiveTripPanel } from './components/LiveTripPanel';
 import { MapView } from './components/MapView';
 import { RouteDetails } from './components/RouteDetails';
+import { ShareLocationCard } from './components/ShareLocationCard';
 import { StopInput } from './components/StopInput';
 import { TrafficMonitorCard } from './components/TrafficMonitorCard';
 import { WelcomeCard } from './components/WelcomeCard';
@@ -45,6 +46,7 @@ export const App: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [prefillRefuelKm, setPrefillRefuelKm] = useState<number | null>(null);
   const [openTrafficSettingsSignal, setOpenTrafficSettingsSignal] = useState(0);
+  const [openShareLocationSignal, setOpenShareLocationSignal] = useState(0);
   const mapCenterRef = useRef<LatLng>(DEFAULT_MAP_CENTER);
 
   const handleCenterChange = useCallback((center: LatLng) => {
@@ -106,6 +108,12 @@ export const App: React.FC = () => {
     setOpenTrafficSettingsSignal((n) => n + 1);
   }, []);
 
+  const handleOpenShareLocation = useCallback(() => {
+    setSidebarOpen(true);
+    setActiveTab('plan');
+    setOpenShareLocationSignal((n) => n + 1);
+  }, []);
+
   const handleSaveTrafficApiKey = useCallback(
     (apiKey: string) => traffic.saveApiKey(apiKey, mapCenterRef.current),
     [traffic]
@@ -138,6 +146,7 @@ export const App: React.FC = () => {
         fitTrigger={planner.fitTrigger}
         sidebarOpen={sidebarOpen}
         onLocateUser={planner.handleLocateOrigin}
+        onShareMyLocation={handleOpenShareLocation}
         locating={planner.locating}
         userLocation={effectiveUserLocation}
         liveTrack={liveTrip.trip.track}
@@ -338,6 +347,17 @@ export const App: React.FC = () => {
                   </div>
                 </div>
               </section>
+
+              <ShareLocationCard
+                incomingDestination={planner.incomingSharedDestination}
+                locatingOrigin={planner.locating}
+                openSignal={openShareLocationSignal}
+                onTraceFromMyLocation={planner.handleLocateOrigin}
+                onDismissIncoming={planner.handleDismissSharedDestination}
+                onApplySharedDestination={planner.handleApplySharedDestination}
+                onUserLocationDetected={planner.setUserLocation}
+                showToast={showToast}
+              />
 
               {planner.routingLoading && (
                 <div className="status-card loading">

@@ -6,8 +6,21 @@ import {
 } from '../config/constants';
 import { reverseGeocode } from '../services/geocoding';
 import { calculateRoute, optimizeIntermediateWaypoints } from '../services/routing';
-import { LatLng, PoiPlace, RouteOption, RouteStep, SavedTrip, SearchResult, Waypoint } from '../types';
-import { decodeWaypointsFromUrl, encodeWaypointsToUrl } from '../utils/export';
+import {
+  LatLng,
+  PoiPlace,
+  RouteOption,
+  RouteStep,
+  SavedTrip,
+  SearchResult,
+  SharedDestination,
+  Waypoint,
+} from '../types';
+import {
+  decodeDestinationFromUrl,
+  decodeWaypointsFromUrl,
+  encodeWaypointsToUrl,
+} from '../utils/export';
 import { createId, getCurrentTimeInput } from '../utils/format';
 import {
   loadDraftWaypoints,
@@ -16,14 +29,55 @@ import {
   saveTrips,
 } from '../utils/storage';
 
+function isCoordinateLike(text: string): boolean {
+  return /^-?\d{1,2}\.\d+\s*,\s*-?\d{1,3}\.\d+$/.test(text.trim());
+}
+
+function buildDestinationWaypoint(dest: SharedDestination, existingId?: string): Waypoint {
+  const shortName = dest.senderName
+    ? `Ubicación de ${dest.senderName}`
+    : dest.name;
+  const label =
+    dest.senderName && dest.name && dest.name !== shortName
+      ? `${dest.senderName} · ${dest.name}`
+      : dest.name || shortName;
+
+  return {
+    id: existingId ?? createId('wp'),
+    shortName,
+    label,
+    lat: dest.lat,
+    lng: dest.lng,
+    dwellMinutes: 0,
+  };
+}
+
 export function useTripPlanner(showToast: (message: string) => void) {
-  const [waypoints, setWaypoints] = useState<Waypoint[]>(() => {
-    const fromUrl = decodeWaypointsFromUrl();
-    if (fromUrl) return fromUrl;
+  const initialUrlState = useMemo(() => {
+    const fromRoute = decodeWaypointsFromUrl();
+    if (fromRoute) {
+      return { waypoints: fromRoute, sharedDest: null as SharedDestination | null };
+    }
+    const fromSharedDest = decodeDestinationFromUrl();
+    if (fromSharedDest) {
+      return {
+        waypoints: [createEmptyWaypoint(), buildDestinationWaypoint(fromSharedDest)],
+        sharedDest: fromSharedDest,
+      };
+    }
     const fromDraft = loadDraftWaypoints();
-    if (fromDraft) return fromDraft;
-    return [createEmptyWaypoint(), createEmptyWaypoint()];
-  });
+    if (fromDraft) {
+      return { waypoints: fromDraft, sharedDest: null as SharedDestination | null };
+    }
+    return {
+      waypoints: [createEmptyWaypoint(), createEmptyWaypoint()],
+      sharedDest: null as SharedDestination | null,
+    };
+  }, []);
+
+  const [waypoints, setWaypoints] = useState<Waypoint[]>(initialUrlState.waypoints);
+  const [incomingSharedDestination, setIncomingSharedDestination] =
+    useState<SharedDestination | null>(initialUrlState.sharedDest);
 
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
@@ -53,6 +107,44 @@ export function useTripPlanner(showToast: (message: string) => void) {
   useEffect(() => {
     saveTrips(savedTrips);
   }, [savedTrips]);
+
+  // If app opened via a shared destination link, focus map & enrich address if needed
+  useEffect(() => {
+    const shared = initialUrlState.sharedDest;
+    if (!shared) return;
+
+    setFitTrigger((n) => n + 1);
+
+    const destId = initialUrlState.waypoints[initialUrlState.waypoints.length - 1]?.id;
+    if (destId && isCoordinateLike(shared.name)) {
+      void reverseGeocode(shared.lat, shared.lng)
+        .then((place) => {
+          setWaypoints((prev) =>
+            prev.map((w) =>
+              w.id === destId
+                ? buildDestinationWaypoint(
+                    { ...shared, name: place.shortName || place.label },
+                    w.id
+                  )
+                : w
+            )
+          );
+          setIncomingSharedDestination((curr) =>
+            curr ? { ...curr, name: place.shortName || place.label } : curr
+          );
+        })
+        .catch(() => {
+          // Keep coordinate label
+        });
+    }
+  }, [initialUrlState]);
+
+  // Dismiss incoming shared destination banner once a route is calculated
+  useEffect(() => {
+    if (routes.length > 0 && incomingSharedDestination) {
+      setIncomingSharedDestination(null);
+    }
+  }, [routes.length, incomingSharedDestination]);
 
   const validWaypoints = useMemo(
     () => waypoints.filter((w) => w.lat !== null && w.lng !== null),
@@ -183,6 +275,7 @@ export function useTripPlanner(showToast: (message: string) => void) {
     setRouteError(null);
     setPickingWaypointId(null);
     setFocusedStep(null);
+    setIncomingSharedDestination(null);
     showToast('Planificador reiniciado');
   }, [showToast]);
 
@@ -426,6 +519,62 @@ export function useTripPlanner(showToast: (message: string) => void) {
     [showToast]
   );
 
+  const handleApplySharedDestination = useCallback(
+    (dest: SharedDestination) => {
+      const current = waypointsRef.current;
+      const hasOrigin =
+        current.length > 0 && current[0].lat !== null && current[0].lng !== null;
+      const targetDestId =
+        current.length >= 2 ? current[current.length - 1].id : createId('wp');
+
+      setWaypoints((prev) => {
+        const copy = prev.length >= 2 ? [...prev] : [createEmptyWaypoint(), createEmptyWaypoint()];
+        const lastIdx = copy.length - 1;
+        copy[lastIdx] = buildDestinationWaypoint(dest, targetDestId);
+        return copy;
+      });
+
+      if (!hasOrigin) {
+        setIncomingSharedDestination(dest);
+      } else {
+        setIncomingSharedDestination(null);
+      }
+      setFitTrigger((n) => n + 1);
+      showToast(
+        dest.senderName
+          ? `Destino cargado: ubicación de ${dest.senderName}`
+          : `Destino establecido: ${dest.name}`
+      );
+
+      if (isCoordinateLike(dest.name)) {
+        void reverseGeocode(dest.lat, dest.lng)
+          .then((place) => {
+            const resolvedName = place.shortName || place.label;
+            setWaypoints((prev) =>
+              prev.map((w) =>
+                w.id === targetDestId
+                  ? buildDestinationWaypoint({ ...dest, name: resolvedName }, w.id)
+                  : w
+              )
+            );
+            setIncomingSharedDestination((curr) =>
+              curr && curr.lat === dest.lat && curr.lng === dest.lng
+                ? { ...curr, name: resolvedName }
+                : curr
+            );
+          })
+          .catch(() => {
+            // Keep coordinate label
+          });
+      }
+    },
+    [showToast]
+  );
+
+  const handleDismissSharedDestination = useCallback(() => {
+    setIncomingSharedDestination(null);
+  }, []);
+
   const pickingWaypointLabel = useMemo(() => {
     if (!pickingWaypointId) return null;
     const idx = waypoints.findIndex((w) => w.id === pickingWaypointId);
@@ -458,6 +607,7 @@ export function useTripPlanner(showToast: (message: string) => void) {
     handleClearFocusedStep,
     fitTrigger,
     userLocation,
+    setUserLocation,
     locating,
     savedTrips,
     defaultTripName,
@@ -484,5 +634,8 @@ export function useTripPlanner(showToast: (message: string) => void) {
     handleDeleteTrip,
     handleAddPoiAsStop,
     handleRouteToParking,
+    incomingSharedDestination,
+    handleApplySharedDestination,
+    handleDismissSharedDestination,
   };
 }

@@ -1,4 +1,4 @@
-import { RouteOption, Waypoint } from '../types';
+import { RouteOption, SharedDestination, Waypoint } from '../types';
 import { createId } from './format';
 
 export function buildGoogleMapsUrl(waypoints: Waypoint[]): string | null {
@@ -172,4 +172,133 @@ export function decodeWaypointsFromUrl(): Waypoint[] | null {
   }
 
   return waypoints.length >= 2 ? waypoints : null;
+}
+
+function isValidLatLng(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
+export function encodeDestinationToUrl(dest: SharedDestination): string {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('destino', `${dest.lat.toFixed(5)},${dest.lng.toFixed(5)}`);
+
+  const cleanName = dest.name.trim().slice(0, 120);
+  if (cleanName) {
+    url.searchParams.set('nombre', cleanName);
+  }
+
+  const cleanSender = dest.senderName?.trim().slice(0, 60);
+  if (cleanSender) {
+    url.searchParams.set('de', cleanSender);
+  }
+
+  return url.toString();
+}
+
+export function decodeDestinationFromSearch(search: string): SharedDestination | null {
+  const params = new URLSearchParams(search);
+  const rawDest = params.get('destino');
+  if (!rawDest) return null;
+
+  const [latStr, lngStr] = rawDest.split(',').map((s) => s.trim());
+  const lat = Number(latStr);
+  const lng = Number(lngStr);
+  if (!isValidLatLng(lat, lng)) return null;
+
+  const senderName = params.get('de')?.trim().slice(0, 60) || undefined;
+  const rawName = params.get('nombre')?.trim().slice(0, 120);
+  const fallbackName = senderName
+    ? `Ubicación de ${senderName}`
+    : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+  return {
+    lat,
+    lng,
+    name: rawName || fallbackName,
+    senderName,
+  };
+}
+
+export function decodeDestinationFromUrl(): SharedDestination | null {
+  return decodeDestinationFromSearch(window.location.search);
+}
+
+export function parseSharedDestinationInput(rawInput: string): SharedDestination | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  // 1. Try parsing as URL (RutaLibre ?destino=..., Google Maps, Waze, etc.)
+  if (/^https?:\/\//i.test(trimmed) || trimmed.includes('destino=')) {
+    try {
+      const normalized = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://example.local/${trimmed.startsWith('?') ? trimmed : `?${trimmed}`}`;
+      const parsedUrl = new URL(normalized);
+
+      const fromRutaLibre = decodeDestinationFromSearch(parsedUrl.search);
+      if (fromRutaLibre) return fromRutaLibre;
+
+      // Google Maps / Waze query params: q, ll, destination, query
+      for (const key of ['q', 'll', 'destination', 'query']) {
+        const val = parsedUrl.searchParams.get(key);
+        if (!val) continue;
+        const match = val.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+        if (match) {
+          const lat = Number(match[1]);
+          const lng = Number(match[2]);
+          if (isValidLatLng(lat, lng)) {
+            return { lat, lng, name: `${lat.toFixed(4)}, ${lng.toFixed(4)}` };
+          }
+        }
+      }
+
+      // Google Maps @lat,lng path pattern
+      const atMatch = parsedUrl.pathname.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
+      if (atMatch) {
+        const lat = Number(atMatch[1]);
+        const lng = Number(atMatch[2]);
+        if (isValidLatLng(lat, lng)) {
+          return { lat, lng, name: `${lat.toFixed(4)}, ${lng.toFixed(4)}` };
+        }
+      }
+    } catch {
+      // Fall through to coordinate parsing
+    }
+  }
+
+  // 2. Try raw coordinates: "4.6533, -74.0836" or "4.6533 -74.0836"
+  const coordMatch = trimmed.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+  if (coordMatch) {
+    const lat = Number(coordMatch[1]);
+    const lng = Number(coordMatch[2]);
+    if (isValidLatLng(lat, lng)) {
+      return {
+        lat,
+        lng,
+        name: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+      };
+    }
+  }
+
+  return null;
+}
+
+export function buildWhatsAppLocationShareUrl(
+  shareUrl: string,
+  dest: SharedDestination
+): string {
+  const intro = dest.senderName
+    ? `Hola, te comparto mi ubicación (${dest.senderName}) para que traces tu ruta hacia acá en RutaLibre:`
+    : 'Hola, te comparto mi ubicación para que traces tu ruta hacia acá en RutaLibre:';
+  const text = `${intro}\n${shareUrl}`;
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

@@ -3,6 +3,13 @@ export interface LatLng {
   lng: number;
 }
 
+export interface SharedDestination {
+  lat: number;
+  lng: number;
+  name: string;
+  senderName?: string;
+}
+
 export interface Waypoint {
   id: string;
   label: string;

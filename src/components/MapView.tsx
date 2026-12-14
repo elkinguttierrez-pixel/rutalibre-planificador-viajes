@@ -11,6 +11,7 @@ import {
   Minus,
   MousePointerClick,
   Plus,
+  Share2,
   TrafficCone,
   Utensils,
   X,
@@ -51,6 +52,7 @@ interface MapViewProps {
   fitTrigger: number;
   sidebarOpen: boolean;
   onLocateUser: () => void;
+  onShareMyLocation: () => void;
   locating: boolean;
   userLocation: LatLng | null;
   liveTrack: [number, number][];
@@ -176,6 +178,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     fitTrigger,
     sidebarOpen,
     onLocateUser,
+    onShareMyLocation,
     locating,
     userLocation,
     liveTrack,
@@ -836,6 +839,16 @@ export const MapView: React.FC<MapViewProps> = React.memo(
             aria-label="Usar mi ubicación GPS"
           >
             <Crosshair size={18} />
+          </button>
+
+          <button
+            type="button"
+            className="map-ctrl-btn"
+            onClick={onShareMyLocation}
+            title="Compartir mi ubicación como destino"
+            aria-label="Compartir mi ubicación como destino"
+          >
+            <Share2 size={17} />
           </button>
 
           <button
