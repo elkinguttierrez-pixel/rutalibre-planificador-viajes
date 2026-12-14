@@ -1,0 +1,247 @@
+import React from 'react';
+import {
+  AlertCircle,
+  Clock,
+  Flag,
+  Gauge,
+  LocateFixed,
+  Navigation,
+  Pause,
+  Play,
+  RotateCcw,
+  Route as RouteIcon,
+  Square,
+  X,
+} from 'lucide-react';
+import { LiveTripSnapshot } from '../types';
+import { formatDistance } from '../utils/format';
+import {
+  formatElapsedTime,
+  formatSpeedKmh,
+  formatTripKilometers,
+} from '../utils/geo';
+
+interface LiveTripPanelProps {
+  trip: LiveTripSnapshot;
+  plannedDistanceMeters?: number;
+  followUser: boolean;
+  onToggleFollow: () => void;
+  onStart: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onFinish: () => void;
+  onReset: () => void;
+}
+
+export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
+  ({
+    trip,
+    plannedDistanceMeters,
+    followUser,
+    onToggleFollow,
+    onStart,
+    onPause,
+    onResume,
+    onFinish,
+    onReset,
+  }) => {
+    if (trip.status === 'idle') {
+      return (
+        <section className="live-launch-card" aria-label="Seguimiento de viaje en vivo">
+          <div className="live-launch-info">
+            <div className="live-launch-icon">
+              <Gauge size={18} />
+            </div>
+            <div>
+              <div className="live-launch-title">Modo viaje en vivo</div>
+              <div className="live-launch-sub">
+                Velocidad, tiempo y kilómetros en tiempo real
+              </div>
+            </div>
+          </div>
+          <button type="button" className="btn-start-trip" onClick={onStart}>
+            <Play size={14} fill="currentColor" />
+            <span>Iniciar viaje</span>
+          </button>
+        </section>
+      );
+    }
+
+    if (trip.status === 'finished') {
+      return (
+        <section className="live-summary-card" aria-label="Resumen del viaje">
+          <div className="live-summary-head">
+            <div className="live-summary-title">
+              <Flag size={15} />
+              <span>Resumen del viaje</span>
+            </div>
+            <button
+              type="button"
+              className="mini-action-btn"
+              onClick={onReset}
+              title="Cerrar resumen"
+              aria-label="Cerrar resumen"
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          <div className="live-summary-grid">
+            <div className="live-summary-stat">
+              <span>Kilómetros</span>
+              <strong>{formatTripKilometers(trip.distanceMeters)} km</strong>
+            </div>
+            <div className="live-summary-stat">
+              <span>Tiempo</span>
+              <strong>{formatElapsedTime(trip.elapsedSeconds)}</strong>
+            </div>
+            <div className="live-summary-stat">
+              <span>Vel. promedio</span>
+              <strong>{formatSpeedKmh(trip.avgSpeedKmh)} km/h</strong>
+            </div>
+            <div className="live-summary-stat">
+              <span>Vel. máxima</span>
+              <strong>{formatSpeedKmh(trip.maxSpeedKmh)} km/h</strong>
+            </div>
+          </div>
+
+          <div className="live-summary-actions">
+            <button type="button" className="btn-primary" onClick={onStart}>
+              <RotateCcw size={14} />
+              <span>Iniciar otro viaje</span>
+            </button>
+            <button type="button" className="btn-secondary" onClick={onReset}>
+              Cerrar
+            </button>
+          </div>
+        </section>
+      );
+    }
+
+    const isRunning = trip.status === 'running';
+    const hasPlannedDistance =
+      typeof plannedDistanceMeters === 'number' && plannedDistanceMeters > 0;
+    const progressPct = hasPlannedDistance
+      ? Math.min(100, Math.round((trip.distanceMeters / plannedDistanceMeters) * 100))
+      : 0;
+    const remainingMeters = hasPlannedDistance
+      ? Math.max(0, plannedDistanceMeters - trip.distanceMeters)
+      : 0;
+
+    return (
+      <section
+        className={`live-trip-card ${isRunning ? 'is-running' : 'is-paused'}`}
+        aria-label="Telemetría del viaje en vivo"
+      >
+        <div className="live-trip-header">
+          <div className="live-status-badge">
+            <span className={`live-dot ${isRunning ? 'pulsing' : 'paused'}`} />
+            <span>{isRunning ? 'En ruta' : 'En pausa'}</span>
+          </div>
+
+          <div className="live-header-right">
+            <span className="live-gps-pill" title="Precisión de señal GPS">
+              <Navigation size={11} />
+              {trip.accuracyMeters !== null ? `GPS ±${trip.accuracyMeters} m` : 'Buscando GPS...'}
+            </span>
+
+            <button
+              type="button"
+              className={`live-follow-btn ${followUser ? 'active' : ''}`}
+              onClick={onToggleFollow}
+              title={followUser ? 'Siguiendo tu ubicación en el mapa' : 'Activar seguimiento en el mapa'}
+              aria-label="Seguir ubicación en el mapa"
+              aria-pressed={followUser}
+            >
+              <LocateFixed size={14} />
+            </button>
+          </div>
+        </div>
+
+        <div className="live-metrics-grid">
+          <div className="live-metric-box speed">
+            <span className="live-metric-label">
+              <Gauge size={12} />
+              Velocidad
+            </span>
+            <div className="live-metric-reading">
+              <strong className="live-speed-num">{formatSpeedKmh(trip.speedKmh)}</strong>
+              <span className="live-metric-unit">km/h</span>
+            </div>
+          </div>
+
+          <div className="live-metric-box">
+            <span className="live-metric-label">
+              <Clock size={12} />
+              Tiempo
+            </span>
+            <div className="live-metric-reading">
+              <strong className="live-mono">{formatElapsedTime(trip.elapsedSeconds)}</strong>
+            </div>
+          </div>
+
+          <div className="live-metric-box">
+            <span className="live-metric-label">
+              <RouteIcon size={12} />
+              Recorrido
+            </span>
+            <div className="live-metric-reading">
+              <strong className="live-mono">{formatTripKilometers(trip.distanceMeters)}</strong>
+              <span className="live-metric-unit">km</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="live-substats">
+          <span>
+            Prom: <strong>{formatSpeedKmh(trip.avgSpeedKmh)} km/h</strong>
+          </span>
+          <span>·</span>
+          <span>
+            Máx: <strong>{formatSpeedKmh(trip.maxSpeedKmh)} km/h</strong>
+          </span>
+        </div>
+
+        {hasPlannedDistance && (
+          <div className="live-progress-wrap">
+            <div className="live-progress-meta">
+              <span>Avance estimado: {progressPct}%</span>
+              <span>Restan ~{formatDistance(remainingMeters)}</span>
+            </div>
+            <div className="live-progress-track">
+              <div className="live-progress-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+          </div>
+        )}
+
+        {trip.error && (
+          <div className="live-gps-warning" role="status">
+            <AlertCircle size={14} />
+            <span>{trip.error}</span>
+          </div>
+        )}
+
+        <div className="live-trip-controls">
+          {isRunning ? (
+            <button type="button" className="live-btn secondary" onClick={onPause}>
+              <Pause size={14} />
+              <span>Pausar</span>
+            </button>
+          ) : (
+            <button type="button" className="live-btn primary" onClick={onResume}>
+              <Play size={14} fill="currentColor" />
+              <span>Reanudar</span>
+            </button>
+          )}
+
+          <button type="button" className="live-btn danger" onClick={onFinish}>
+            <Square size={13} fill="currentColor" />
+            <span>Finalizar</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+);
+
+LiveTripPanel.displayName = 'LiveTripPanel';

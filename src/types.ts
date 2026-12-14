@@ -64,3 +64,27 @@ export interface SavedTrip {
 }
 
 export type MapStyleId = 'osm' | 'topo' | 'satellite' | 'dark';
+
+export type LiveTripStatus = 'idle' | 'running' | 'paused' | 'finished';
+
+export interface LiveTripSnapshot {
+  status: LiveTripStatus;
+  /** Current speed in km/h */
+  speedKmh: number;
+  /** Average speed since trip start in km/h */
+  avgSpeedKmh: number;
+  /** Maximum speed reached in km/h */
+  maxSpeedKmh: number;
+  /** Total elapsed active seconds (excludes paused time) */
+  elapsedSeconds: number;
+  /** Total distance traveled in meters */
+  distanceMeters: number;
+  /** Last GPS accuracy in meters, if known */
+  accuracyMeters: number | null;
+  /** Latest GPS coordinates */
+  currentPosition: LatLng | null;
+  /** Recorded breadcrumb trail [lat, lng] */
+  track: [number, number][];
+  /** User-facing GPS error if any */
+  error: string | null;
+}

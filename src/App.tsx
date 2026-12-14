@@ -13,11 +13,14 @@ import {
   RotateCcw,
   Wand2,
 } from 'lucide-react';
+import { LiveTripHud } from './components/LiveTripHud';
+import { LiveTripPanel } from './components/LiveTripPanel';
 import { MapView } from './components/MapView';
 import { RouteDetails } from './components/RouteDetails';
 import { StopInput } from './components/StopInput';
 import { WelcomeCard } from './components/WelcomeCard';
 import { DEFAULT_MAP_CENTER } from './config/constants';
+import { useLiveTrip } from './hooks/useLiveTrip';
 import { useToast } from './hooks/useToast';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { LatLng, SavedTrip } from './types';
@@ -27,6 +30,7 @@ const SavedTripsPanel = lazy(() => import('./components/SavedTripsPanel'));
 export const App: React.FC = () => {
   const { toast, showToast } = useToast();
   const planner = useTripPlanner(showToast);
+  const liveTrip = useLiveTrip(showToast);
 
   const [activeTab, setActiveTab] = useState<'plan' | 'saved'>('plan');
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -49,6 +53,21 @@ export const App: React.FC = () => {
     [planner]
   );
 
+  const handleToggleFollow = useCallback(() => {
+    liveTrip.setFollowUser((prev) => !prev);
+  }, [liveTrip]);
+
+  const handleUserDragMap = useCallback(() => {
+    if (liveTrip.trip.status === 'running' && liveTrip.followUser) {
+      liveTrip.setFollowUser(false);
+    }
+  }, [liveTrip]);
+
+  const activeRoute = planner.routes[planner.selectedRouteIndex] ?? planner.routes[0];
+  const effectiveUserLocation = liveTrip.trip.currentPosition ?? planner.userLocation;
+  const shouldFollowLive =
+    liveTrip.trip.status === 'running' && liveTrip.followUser;
+
   return (
     <div className="app-root">
       <MapView
@@ -67,20 +86,32 @@ export const App: React.FC = () => {
         sidebarOpen={sidebarOpen}
         onLocateUser={planner.handleLocateOrigin}
         locating={planner.locating}
-        userLocation={planner.userLocation}
+        userLocation={effectiveUserLocation}
+        liveTrack={liveTrip.trip.track}
+        followUser={shouldFollowLive}
+        onUserDragMap={handleUserDragMap}
       />
 
       {!sidebarOpen && (
-        <button
-          type="button"
-          className="sidebar-reopen-btn"
-          onClick={() => setSidebarOpen(true)}
-          aria-label="Abrir planificador"
-        >
-          <Car size={18} />
-          <span>Planificador</span>
-          <ChevronRight size={16} />
-        </button>
+        <>
+          <button
+            type="button"
+            className="sidebar-reopen-btn"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Abrir planificador"
+          >
+            <Car size={18} />
+            <span>Planificador</span>
+            <ChevronRight size={16} />
+          </button>
+
+          <LiveTripHud
+            trip={liveTrip.trip}
+            onPause={liveTrip.pauseTrip}
+            onResume={liveTrip.resumeTrip}
+            onFinish={liveTrip.finishTrip}
+          />
+        </>
       )}
 
       <aside className={`planner-panel ${sidebarOpen ? 'open' : 'closed'}`}>
@@ -135,6 +166,18 @@ export const App: React.FC = () => {
         <div className="panel-scroll">
           {activeTab === 'plan' ? (
             <>
+              <LiveTripPanel
+                trip={liveTrip.trip}
+                plannedDistanceMeters={activeRoute?.distance}
+                followUser={liveTrip.followUser}
+                onToggleFollow={handleToggleFollow}
+                onStart={liveTrip.startTrip}
+                onPause={liveTrip.pauseTrip}
+                onResume={liveTrip.resumeTrip}
+                onFinish={liveTrip.finishTrip}
+                onReset={liveTrip.resetTrip}
+              />
+
               <section className="stops-card">
                 <div className="stops-list">
                   {planner.waypoints.map((wp, idx) => (

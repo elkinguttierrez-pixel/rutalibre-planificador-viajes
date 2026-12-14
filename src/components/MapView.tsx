@@ -35,6 +35,9 @@ interface MapViewProps {
   onLocateUser: () => void;
   locating: boolean;
   userLocation: LatLng | null;
+  liveTrack: [number, number][];
+  followUser: boolean;
+  onUserDragMap?: () => void;
 }
 
 const TILE_LAYER_IDS = Object.keys(TILE_LAYERS) as MapStyleId[];
@@ -92,11 +95,15 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     onLocateUser,
     locating,
     userLocation,
+    liveTrack,
+    followUser,
+    onUserDragMap,
   }) => {
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<L.Map | null>(null);
     const tileLayerRef = useRef<L.TileLayer | null>(null);
     const routeLayerRef = useRef<L.LayerGroup | null>(null);
+    const liveTrackLayerRef = useRef<L.LayerGroup | null>(null);
     const markerLayerRef = useRef<L.LayerGroup | null>(null);
     const focusLayerRef = useRef<L.LayerGroup | null>(null);
     const userLayerRef = useRef<L.LayerGroup | null>(null);
@@ -112,6 +119,8 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     onMarkerDragEndRef.current = onMarkerDragEnd;
     const onSelectRouteRef = useRef(onSelectRoute);
     onSelectRouteRef.current = onSelectRoute;
+    const onUserDragMapRef = useRef(onUserDragMap);
+    onUserDragMapRef.current = onUserDragMap;
 
     // Initialize Leaflet map once
     useEffect(() => {
@@ -124,6 +133,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       });
 
       routeLayerRef.current = L.layerGroup().addTo(map);
+      liveTrackLayerRef.current = L.layerGroup().addTo(map);
       markerLayerRef.current = L.layerGroup().addTo(map);
       focusLayerRef.current = L.layerGroup().addTo(map);
       userLayerRef.current = L.layerGroup().addTo(map);
@@ -135,6 +145,10 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       map.on('moveend', () => {
         const center = map.getCenter();
         onCenterChangeRef.current({ lat: center.lat, lng: center.lng });
+      });
+
+      map.on('dragstart', () => {
+        onUserDragMapRef.current?.();
       });
 
       mapRef.current = map;
@@ -350,7 +364,24 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       }
     }, [focusedStep, onClearFocusedStep, sidebarOpen]);
 
-    // Show user GPS dot
+    // Draw live driven breadcrumb trail
+    useEffect(() => {
+      const group = liveTrackLayerRef.current;
+      if (!group) return;
+      group.clearLayers();
+
+      if (liveTrack.length < 2) return;
+
+      L.polyline(liveTrack, {
+        color: '#2563eb',
+        weight: 5,
+        opacity: 0.9,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(group);
+    }, [liveTrack]);
+
+    // Show user GPS dot & optionally follow live position
     useEffect(() => {
       const group = userLayerRef.current;
       const map = mapRef.current;
@@ -360,7 +391,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       if (!userLocation) return;
 
       L.circleMarker([userLocation.lat, userLocation.lng], {
-        radius: 8,
+        radius: 9,
         color: '#ffffff',
         weight: 3,
         fillColor: '#2563eb',
@@ -368,7 +399,15 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       })
         .bindTooltip('Tu ubicación actual')
         .addTo(group);
-    }, [userLocation]);
+
+      if (followUser) {
+        const targetZoom = Math.max(map.getZoom(), 15);
+        map.panTo([userLocation.lat, userLocation.lng], { animate: true, duration: 0.5 });
+        if (map.getZoom() < 14) {
+          map.setZoom(targetZoom, { animate: true });
+        }
+      }
+    }, [userLocation, followUser]);
 
     const validWaypointsCount = useMemo(
       () => waypoints.filter((w) => w.lat !== null && w.lng !== null).length,
