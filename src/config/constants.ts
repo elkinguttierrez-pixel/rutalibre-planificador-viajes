@@ -29,7 +29,10 @@ export const DWELL_OPTIONS = [0, 15, 30, 45, 60, 90, 120] as const;
 export const STORAGE_KEYS = {
   trips: 'rutalibre_saved_trips_v1',
   draft: 'rutalibre_draft_waypoints_v1',
+  vehicle: 'rutalibre_vehicle_profile_v1',
 } as const;
+
+export const DEFAULT_BASE_KM_PER_GALLON = 40;
 
 export interface TileLayerConfig {
   name: string;

@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Fuel,
   Loader2,
   Map as MapIcon,
   Plus,
@@ -23,17 +24,23 @@ import { DEFAULT_MAP_CENTER } from './config/constants';
 import { useLiveTrip } from './hooks/useLiveTrip';
 import { useToast } from './hooks/useToast';
 import { useTripPlanner } from './hooks/useTripPlanner';
+import { useVehicle } from './hooks/useVehicle';
 import { LatLng, SavedTrip } from './types';
 
 const SavedTripsPanel = lazy(() => import('./components/SavedTripsPanel'));
+const VehiclePanel = lazy(() => import('./components/VehiclePanel'));
+
+type SidebarTab = 'plan' | 'vehicle' | 'saved';
 
 export const App: React.FC = () => {
   const { toast, showToast } = useToast();
   const planner = useTripPlanner(showToast);
   const liveTrip = useLiveTrip(showToast);
+  const vehicle = useVehicle(showToast);
 
-  const [activeTab, setActiveTab] = useState<'plan' | 'saved'>('plan');
+  const [activeTab, setActiveTab] = useState<SidebarTab>('plan');
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [prefillRefuelKm, setPrefillRefuelKm] = useState<number | null>(null);
   const mapCenterRef = useRef<LatLng>(DEFAULT_MAP_CENTER);
 
   const handleCenterChange = useCallback((center: LatLng) => {
@@ -52,6 +59,19 @@ export const App: React.FC = () => {
     },
     [planner]
   );
+
+  const handleOpenVehicleTab = useCallback(() => {
+    setActiveTab('vehicle');
+  }, []);
+
+  const handleLogRefuelFromTrip = useCallback((distanceKm: number) => {
+    setPrefillRefuelKm(distanceKm);
+    setActiveTab('vehicle');
+  }, []);
+
+  const handleConsumePrefill = useCallback(() => {
+    setPrefillRefuelKm(null);
+  }, []);
 
   const handleToggleFollow = useCallback(() => {
     liveTrip.setFollowUser((prev) => !prev);
@@ -145,8 +165,18 @@ export const App: React.FC = () => {
             className={`tab-btn ${activeTab === 'plan' ? 'active' : ''}`}
             onClick={() => setActiveTab('plan')}
           >
-            <Compass size={15} />
-            <span>Planificar ruta</span>
+            <Compass size={14} />
+            <span>Ruta</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'vehicle'}
+            className={`tab-btn ${activeTab === 'vehicle' ? 'active' : ''}`}
+            onClick={() => setActiveTab('vehicle')}
+          >
+            <Fuel size={14} />
+            <span>Vehículo</span>
           </button>
           <button
             type="button"
@@ -155,8 +185,8 @@ export const App: React.FC = () => {
             className={`tab-btn ${activeTab === 'saved' ? 'active' : ''}`}
             onClick={() => setActiveTab('saved')}
           >
-            <Bookmark size={15} />
-            <span>Mis viajes</span>
+            <Bookmark size={14} />
+            <span>Viajes</span>
             {planner.savedTrips.length > 0 && (
               <span className="tab-count">{planner.savedTrips.length}</span>
             )}
@@ -164,11 +194,12 @@ export const App: React.FC = () => {
         </nav>
 
         <div className="panel-scroll">
-          {activeTab === 'plan' ? (
+          {activeTab === 'plan' && (
             <>
               <LiveTripPanel
                 trip={liveTrip.trip}
                 plannedDistanceMeters={activeRoute?.distance}
+                vehicleStats={vehicle.stats}
                 followUser={liveTrip.followUser}
                 onToggleFollow={handleToggleFollow}
                 onStart={liveTrip.startTrip}
@@ -176,6 +207,7 @@ export const App: React.FC = () => {
                 onResume={liveTrip.resumeTrip}
                 onFinish={liveTrip.finishTrip}
                 onReset={liveTrip.resetTrip}
+                onLogRefuelFromTrip={handleLogRefuelFromTrip}
               />
 
               <section className="stops-card">
@@ -276,6 +308,8 @@ export const App: React.FC = () => {
                   focusedStepId={planner.focusedStep?.id ?? null}
                   onSelectStep={planner.setFocusedStep}
                   onShareLink={planner.handleShareLink}
+                  vehicleStats={vehicle.stats}
+                  onOpenVehicleTab={handleOpenVehicleTab}
                 />
               )}
 
@@ -285,7 +319,31 @@ export const App: React.FC = () => {
                   <WelcomeCard onLoadExample={handleLoadExampleAndShowPlan} />
                 )}
             </>
-          ) : (
+          )}
+
+          {activeTab === 'vehicle' && (
+            <Suspense
+              fallback={
+                <div className="status-card loading">
+                  <Loader2 size={16} className="spin" />
+                  <span>Cargando configuración del vehículo...</span>
+                </div>
+              }
+            >
+              <VehiclePanel
+                profile={vehicle.profile}
+                stats={vehicle.stats}
+                prefillDistanceKm={prefillRefuelKm}
+                onConsumePrefill={handleConsumePrefill}
+                onUpdateConfig={vehicle.updateVehicleConfig}
+                onAddRefuel={vehicle.addRefuel}
+                onDeleteRefuel={vehicle.deleteRefuel}
+                onClearRefuels={vehicle.clearRefuels}
+              />
+            </Suspense>
+          )}
+
+          {activeTab === 'saved' && (
             <Suspense
               fallback={
                 <div className="status-card loading">

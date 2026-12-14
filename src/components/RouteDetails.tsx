@@ -9,15 +9,17 @@ import {
   Download,
   ExternalLink,
   Flag,
+  Fuel,
   Map as MapIcon,
   Navigation,
   RotateCcw,
   Route as RouteIcon,
   Share2,
 } from 'lucide-react';
-import { RouteOption, RouteStep, Waypoint } from '../types';
+import { RouteOption, RouteStep, VehicleAutonomyStats, Waypoint } from '../types';
 import { buildGoogleMapsUrl, buildWazeUrl, downloadGpx } from '../utils/export';
 import { calculateEta, formatDistance, formatDuration } from '../utils/format';
+import { formatDecimal, formatWholeKm } from '../utils/fuel';
 
 interface RouteDetailsProps {
   waypoints: Waypoint[];
@@ -29,6 +31,8 @@ interface RouteDetailsProps {
   focusedStepId: string | null;
   onSelectStep: (step: RouteStep) => void;
   onShareLink: () => void;
+  vehicleStats: VehicleAutonomyStats;
+  onOpenVehicleTab: () => void;
 }
 
 function ManeuverIcon({ type, modifier }: { type: string; modifier?: string }) {
@@ -51,6 +55,8 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
     focusedStepId,
     onSelectStep,
     onShareLink,
+    vehicleStats,
+    onOpenVehicleTab,
   }) => {
     const [directionsOpen, setDirectionsOpen] = useState(false);
 
@@ -77,6 +83,18 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
     const totalTripSeconds = route.duration + totalDwellMinutes * 60;
     const eta = calculateEta(departureTime, totalTripSeconds);
     const totalStepsCount = route.legs.reduce((sum, leg) => sum + leg.steps.length, 0);
+    const routeKm = route.distance / 1000;
+    const estimatedGallonsNeeded =
+      vehicleStats.effectiveKmPerGallon > 0 ? routeKm / vehicleStats.effectiveKmPerGallon : 0;
+    const needsRefuel =
+      vehicleStats.isConfigured && routeKm > vehicleStats.currentAutonomyKm;
+    const refuelStopsNeeded =
+      vehicleStats.isConfigured && vehicleStats.currentAutonomyKm > 0
+        ? Math.max(0, Math.ceil(routeKm / vehicleStats.currentAutonomyKm) - 1)
+        : 0;
+    const remainingAutonomyAfterTrip = vehicleStats.isConfigured
+      ? Math.max(0, vehicleStats.currentAutonomyKm - routeKm)
+      : 0;
     const tripTitle =
       validWaypoints.length >= 2
         ? `${validWaypoints[0].shortName} a ${validWaypoints[validWaypoints.length - 1].shortName}`
@@ -118,6 +136,60 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
             </span>
           )}
         </div>
+
+        {/* Fuel & vehicle autonomy estimate for this route */}
+        {vehicleStats.isConfigured ? (
+          <div className={`route-fuel-card ${needsRefuel ? 'needs-refuel' : 'ok-autonomy'}`}>
+            <div className="route-fuel-head">
+              <span className="route-fuel-title">
+                <Fuel size={14} />
+                <span>
+                  Combustible ({vehicleStats.hasRealData ? 'consumo real' : 'teórico 40 km/gal'})
+                </span>
+              </span>
+              <button type="button" className="route-fuel-link" onClick={onOpenVehicleTab}>
+                Ver vehículo
+              </button>
+            </div>
+            <div className="route-fuel-metrics">
+              <span>
+                Est. ruta: <strong>{formatDecimal(estimatedGallonsNeeded, 1)} gal</strong>
+              </span>
+              <span>·</span>
+              <span>
+                Autonomía: <strong>{formatWholeKm(vehicleStats.currentAutonomyKm)}</strong>
+              </span>
+              <span>·</span>
+              <span>
+                <strong>{formatDecimal(vehicleStats.effectiveKmPerGallon, 1)} km/gal</strong>
+              </span>
+            </div>
+            <div className="route-fuel-status">
+              {needsRefuel
+                ? `Requiere al menos ${refuelStopsNeeded} tanqueada${refuelStopsNeeded > 1 ? 's' : ''} en el recorrido.`
+                : `Llegas con un tanque · te quedarían ~${formatWholeKm(remainingAutonomyAfterTrip)} de autonomía.`}
+            </div>
+          </div>
+        ) : (
+          <div className="route-fuel-card">
+            <div className="route-fuel-head">
+              <span className="route-fuel-title">
+                <Fuel size={14} />
+                <span>Autonomía y combustible</span>
+              </span>
+              <button type="button" className="route-fuel-link" onClick={onOpenVehicleTab}>
+                Configurar depósito
+              </button>
+            </div>
+            <div className="route-fuel-metrics">
+              <span>
+                Con base teórica (40 km/gal):{' '}
+                <strong>{formatDecimal(estimatedGallonsNeeded, 1)} gal</strong> estimados para esta
+                ruta.
+              </span>
+            </div>
+          </div>
+        )}
 
         {routes.length > 1 && (
           <div className="alternatives-section">

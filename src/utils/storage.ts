@@ -1,5 +1,6 @@
-import { STORAGE_KEYS } from '../config/constants';
-import { SavedTrip, Waypoint } from '../types';
+import { DEFAULT_BASE_KM_PER_GALLON, STORAGE_KEYS } from '../config/constants';
+import { RefuelEntry, SavedTrip, VehicleProfile, Waypoint } from '../types';
+import { createDefaultVehicleProfile } from './fuel';
 
 function isValidWaypoint(item: unknown): item is Waypoint {
   if (!item || typeof item !== 'object') return false;
@@ -69,6 +70,62 @@ export function loadDraftWaypoints(): Waypoint[] | null {
 export function saveDraftWaypoints(waypoints: Waypoint[]): void {
   try {
     localStorage.setItem(STORAGE_KEYS.draft, JSON.stringify(waypoints));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function isValidRefuelEntry(item: unknown): item is RefuelEntry {
+  if (!item || typeof item !== 'object') return false;
+  const r = item as Record<string, unknown>;
+  return (
+    typeof r.id === 'string' &&
+    typeof r.date === 'string' &&
+    typeof r.distanceKm === 'number' &&
+    Number.isFinite(r.distanceKm) &&
+    r.distanceKm > 0 &&
+    typeof r.gallons === 'number' &&
+    Number.isFinite(r.gallons) &&
+    r.gallons > 0 &&
+    typeof r.kmPerGallon === 'number' &&
+    Number.isFinite(r.kmPerGallon) &&
+    r.kmPerGallon > 0
+  );
+}
+
+export function loadVehicleProfile(): VehicleProfile {
+  const fallback = createDefaultVehicleProfile();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.vehicle);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+
+    const capacity =
+      typeof parsed.tankCapacityGallons === 'number' &&
+      Number.isFinite(parsed.tankCapacityGallons) &&
+      parsed.tankCapacityGallons > 0
+        ? parsed.tankCapacityGallons
+        : null;
+
+    const refuels = Array.isArray(parsed.refuels)
+      ? parsed.refuels.filter(isValidRefuelEntry)
+      : [];
+
+    return {
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name : fallback.name,
+      tankCapacityGallons: capacity,
+      baseKmPerGallon: DEFAULT_BASE_KM_PER_GALLON,
+      refuels,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveVehicleProfile(profile: VehicleProfile): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.vehicle, JSON.stringify(profile));
   } catch {
     // Ignore storage errors
   }

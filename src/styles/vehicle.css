@@ -1,0 +1,356 @@
+/* ==================== VEHICLE & AUTONOMY ==================== */
+
+.vehicle-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.autonomy-hero-card {
+  background: linear-gradient(150deg, #0f766e 0%, #0f172a 100%);
+  color: #ffffff;
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-md);
+}
+
+.autonomy-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.autonomy-vehicle-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.autonomy-mode-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.autonomy-mode-badge.theoretical {
+  background: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+
+.autonomy-mode-badge.real {
+  background: rgba(16, 185, 129, 0.28);
+  color: #a7f3d0;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.autonomy-main-value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.autonomy-caption {
+  font-size: 11px;
+  font-weight: 600;
+  color: #99f6e4;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.autonomy-main-value strong {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.autonomy-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.autonomy-stat-pill {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.autonomy-stat-pill span {
+  font-size: 10px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.autonomy-stat-pill strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.autonomy-compare-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.autonomy-compare-note strong {
+  color: #ffffff;
+}
+
+.autonomy-empty-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--primary-soft);
+  border: 1px solid #99f6e4;
+  border-radius: 14px;
+  padding: 12px;
+  color: var(--primary-dark);
+}
+
+.autonomy-empty-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.autonomy-empty-banner strong {
+  font-size: 13px;
+}
+
+.autonomy-empty-banner p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #115e59;
+}
+
+.vehicle-card {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-shadow: var(--shadow-sm);
+}
+
+.vehicle-card-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.field-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.base-rate-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.base-rate-info strong {
+  color: var(--primary-dark);
+}
+
+.refuel-live-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  border: 1px solid #99f6e4;
+  font-size: 12px;
+  color: var(--primary-dark);
+}
+
+.refuel-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.reset-history-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text-muted);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.reset-history-btn:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: #fef2f2;
+}
+
+.refuel-entry-card {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.refuel-entry-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.refuel-rate {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--primary-dark);
+}
+
+.refuel-entry-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+
+.refuel-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Route fuel & autonomy integration card */
+.route-fuel-card {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.route-fuel-card.needs-refuel {
+  border-color: #fdba74;
+  background: #fff7ed;
+}
+
+.route-fuel-card.ok-autonomy {
+  border-color: #99f6e4;
+  background: var(--primary-soft);
+}
+
+.route-fuel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.route-fuel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.route-fuel-link {
+  border: none;
+  background: transparent;
+  color: var(--primary-dark);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}
+
+.route-fuel-metrics {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+
+.route-fuel-metrics strong {
+  color: var(--text);
+}
+
+.route-fuel-status {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.route-fuel-card.ok-autonomy .route-fuel-status {
+  color: #0f766e;
+}
+
+.route-fuel-card.needs-refuel .route-fuel-status {
+  color: #c2410c;
+}

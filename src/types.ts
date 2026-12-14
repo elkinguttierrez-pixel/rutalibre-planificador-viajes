@@ -88,3 +88,43 @@ export interface LiveTripSnapshot {
   /** User-facing GPS error if any */
   error: string | null;
 }
+
+export interface RefuelEntry {
+  id: string;
+  date: string;
+  /** Kilometers driven since previous full tank */
+  distanceKm: number;
+  /** Gallons added to refill the tank */
+  gallons: number;
+  /** Calculated km/gal for this specific refill */
+  kmPerGallon: number;
+  notes?: string;
+}
+
+export interface VehicleProfile {
+  name: string;
+  /** Fuel tank capacity in gallons (null when not configured yet) */
+  tankCapacityGallons: number | null;
+  /** Fixed baseline efficiency in km/gal (40 km/gal) */
+  baseKmPerGallon: number;
+  /** History of full-tank refuels */
+  refuels: RefuelEntry[];
+}
+
+export interface VehicleAutonomyStats {
+  isConfigured: boolean;
+  tankCapacityGallons: number;
+  baseKmPerGallon: number;
+  /** Theoretical autonomy = tankCapacity * 40 km/gal */
+  theoreticalAutonomyKm: number;
+  /** True when at least one refuel has been logged */
+  hasRealData: boolean;
+  /** Weighted average km/gal across all logged refuels (null if none) */
+  averageKmPerGallon: number | null;
+  /** Active km/gal used for autonomy (real average if available, else 40) */
+  effectiveKmPerGallon: number;
+  /** Current autonomy = tankCapacity * effectiveKmPerGallon */
+  currentAutonomyKm: number;
+  totalTrackedKm: number;
+  totalTrackedGallons: number;
+}

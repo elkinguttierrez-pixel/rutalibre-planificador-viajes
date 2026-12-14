@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Clock,
   Flag,
+  Fuel,
   Gauge,
   LocateFixed,
   Navigation,
@@ -13,8 +14,9 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { LiveTripSnapshot } from '../types';
+import { LiveTripSnapshot, VehicleAutonomyStats } from '../types';
 import { formatDistance } from '../utils/format';
+import { formatWholeKm } from '../utils/fuel';
 import {
   formatElapsedTime,
   formatSpeedKmh,
@@ -24,6 +26,7 @@ import {
 interface LiveTripPanelProps {
   trip: LiveTripSnapshot;
   plannedDistanceMeters?: number;
+  vehicleStats: VehicleAutonomyStats;
   followUser: boolean;
   onToggleFollow: () => void;
   onStart: () => void;
@@ -31,12 +34,14 @@ interface LiveTripPanelProps {
   onResume: () => void;
   onFinish: () => void;
   onReset: () => void;
+  onLogRefuelFromTrip: (distanceKm: number) => void;
 }
 
 export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
   ({
     trip,
     plannedDistanceMeters,
+    vehicleStats,
     followUser,
     onToggleFollow,
     onStart,
@@ -44,6 +49,7 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
     onResume,
     onFinish,
     onReset,
+    onLogRefuelFromTrip,
   }) => {
     if (trip.status === 'idle') {
       return (
@@ -114,6 +120,17 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
               Cerrar
             </button>
           </div>
+
+          {trip.distanceMeters >= 100 && (
+            <button
+              type="button"
+              className="btn-secondary full-width"
+              onClick={() => onLogRefuelFromTrip(trip.distanceMeters / 1000)}
+            >
+              <Fuel size={14} style={{ marginRight: 6, verticalAlign: '-2px' }} />
+              Registrar llenada con estos km
+            </button>
+          )}
         </section>
       );
     }
@@ -200,6 +217,17 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
           <span>
             Máx: <strong>{formatSpeedKmh(trip.maxSpeedKmh)} km/h</strong>
           </span>
+          {vehicleStats.isConfigured && (
+            <>
+              <span>·</span>
+              <span>
+                Auton.:{' '}
+                <strong>
+                  ~{formatWholeKm(Math.max(0, vehicleStats.currentAutonomyKm - trip.distanceMeters / 1000))}
+                </strong>
+              </span>
+            </>
+          )}
         </div>
 
         {hasPlannedDistance && (
