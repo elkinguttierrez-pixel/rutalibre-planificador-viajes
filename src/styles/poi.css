@@ -1,4 +1,4 @@
-/* ==================== POIs: PARKING, FUEL & RESTAURANTS ==================== */
+/* ==================== POIs: PARKING, FUEL, RESTAURANTS & HOTELS ==================== */
 
 .poi-sections {
   display: flex;
@@ -163,24 +163,26 @@
 }
 
 .poi-toggle-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .poi-toggle-btn {
+  flex: 1 1 auto;
   border: 1.5px solid var(--border);
   background: var(--surface-subtle);
   color: var(--text);
   border-radius: 11px;
-  padding: 8px 9px;
-  font-size: 12px;
+  padding: 8px 8px;
+  font-size: 11.5px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 
@@ -199,6 +201,12 @@
   background: #fff1f2;
   border-color: #fb7185;
   color: #be123c;
+}
+
+.poi-toggle-btn.hotel.active {
+  background: #faf5ff;
+  border-color: #a855f7;
+  color: #7e22ce;
 }
 
 .poi-count-badge {
@@ -280,6 +288,10 @@
 
 .poi-dot-icon.restaurant {
   background: #e11d48;
+}
+
+.poi-dot-icon.hotel {
+  background: #9333ea;
 }
 
 .poi-result-text {
@@ -367,6 +379,10 @@
   background: #e11d48;
 }
 
+.rl-poi-pin.hotel {
+  background: #9333ea;
+}
+
 /* Map quick POI toggle buttons */
 .map-ctrl-btn.poi-fuel.active {
   background: #d97706;
@@ -377,5 +393,11 @@
 .map-ctrl-btn.poi-restaurant.active {
   background: #e11d48;
   border-color: #e11d48;
+  color: #ffffff;
+}
+
+.map-ctrl-btn.poi-hotel.active {
+  background: #9333ea;
+  border-color: #9333ea;
   color: #ffffff;
 }

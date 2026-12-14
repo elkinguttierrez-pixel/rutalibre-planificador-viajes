@@ -59,7 +59,9 @@ function formatNominatimSubtitle(item: NominatimPoiItem, category: PoiCategory):
     ? 'Parqueadero cercano'
     : category === 'fuel'
       ? 'Estación de servicio'
-      : 'Restaurante en ruta';
+      : category === 'hotel'
+        ? 'Hotel en ruta'
+        : 'Restaurante en ruta';
 }
 
 function formatNominatimName(item: NominatimPoiItem, category: PoiCategory): string {
@@ -72,6 +74,9 @@ function formatNominatimName(item: NominatimPoiItem, category: PoiCategory): str
   }
   if (category === 'fuel') {
     return road ? `Estación de servicio · ${road}` : 'Estación de servicio';
+  }
+  if (category === 'hotel') {
+    return road ? `Hotel · ${road}` : 'Hotel';
   }
   return road ? `Restaurante · ${road}` : 'Restaurante';
 }
@@ -241,11 +246,11 @@ function computeSegmentViewbox(points: SampledRoutePoint[], padDeg = 0.045) {
 }
 
 /**
- * Searches for fuel stations or restaurants along the planned route corridor.
+ * Searches for fuel stations, restaurants, or hotels along the planned route corridor.
  */
 export async function findRoutePois(
   geometry: [number, number][],
-  category: 'fuel' | 'restaurant',
+  category: 'fuel' | 'restaurant' | 'hotel',
   signal?: AbortSignal
 ): Promise<PoiPlace[]> {
   if (geometry.length < 2) return [];
@@ -272,7 +277,8 @@ export async function findRoutePois(
     segments.push(corridor.slice(half));
   }
 
-  const queryTerm = category === 'fuel' ? 'fuel' : 'restaurant';
+  const queryTerm =
+    category === 'fuel' ? 'fuel' : category === 'hotel' ? 'hotel' : 'restaurant';
   const rawCollected: NominatimPoiItem[] = [];
 
   for (const segment of segments) {

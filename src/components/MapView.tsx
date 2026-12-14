@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  BedDouble,
   Crosshair,
   Fuel,
+  KeyRound,
   Layers,
   Maximize2,
   Minus,
   MousePointerClick,
   Plus,
+  TrafficCone,
   Utensils,
   X,
 } from 'lucide-react';
@@ -18,8 +21,20 @@ import {
   DESKTOP_BREAKPOINT_PX,
   TILE_LAYERS,
 } from '../config/constants';
-import { LatLng, MapStyleId, PoiCategory, PoiPlace, RouteOption, RouteStep, Waypoint } from '../types';
-import { formatDistance } from '../utils/format';
+import {
+  LatLng,
+  MapStyleId,
+  PoiCategory,
+  PoiPlace,
+  RouteOption,
+  RouteStep,
+  TrafficIncident,
+  TrafficMode,
+  TrafficRouteSegment,
+  TrafficSeverity,
+  Waypoint,
+} from '../types';
+import { formatDistance, formatDuration } from '../utils/format';
 
 interface MapViewProps {
   waypoints: Waypoint[];
@@ -50,6 +65,19 @@ interface MapViewProps {
   showRestaurants: boolean;
   restaurantsLoading: boolean;
   onToggleRestaurants: () => void;
+  showHotels: boolean;
+  hotelsLoading: boolean;
+  onToggleHotels: () => void;
+  trafficLayerEnabled: boolean;
+  trafficMode: TrafficMode;
+  tomtomTileUrl: string | null;
+  trafficRouteSegments: TrafficRouteSegment[];
+  trafficIncidents: TrafficIncident[];
+  focusedTrafficIncident: TrafficIncident | null;
+  onClearFocusedTrafficIncident: () => void;
+  trafficLoading: boolean;
+  onToggleTrafficLayer: () => void;
+  onOpenTrafficSettings: () => void;
 }
 
 const TILE_LAYER_IDS = Object.keys(TILE_LAYERS) as MapStyleId[];
@@ -95,7 +123,9 @@ function createPoiIcon(category: PoiCategory): L.DivIcon {
       ? 'P'
       : category === 'fuel'
         ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22h12"/><path d="M4 9h10"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5"/></svg>'
-        : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>';
+        : category === 'hotel'
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8"/><path d="M4 10V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M12 4v6"/><path d="M2 18h20"/></svg>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>';
 
   const size = category === 'parking' ? 30 : 28;
   return L.divIcon({
@@ -104,6 +134,29 @@ function createPoiIcon(category: PoiCategory): L.DivIcon {
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -size / 2],
+  });
+}
+
+const TRAFFIC_SEVERITY_COLORS: Record<TrafficSeverity, string> = {
+  fluid: '#16a34a',
+  moderate: '#f59e0b',
+  heavy: '#dc2626',
+};
+
+function createTrafficIncidentIcon(incident: TrafficIncident): L.DivIcon {
+  const glyph =
+    incident.category === 'weather'
+      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 19v1"/><path d="M8 14v1"/><path d="M16 19v1"/><path d="M16 14v1"/><path d="M12 21v1"/><path d="M12 16v1"/></svg>'
+      : incident.category === 'closure'
+        ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>'
+        : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+
+  return L.divIcon({
+    className: 'rl-traffic-wrapper',
+    html: `<div class="rl-traffic-pin ${incident.severity} ${incident.category}">${glyph}</div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -16],
   });
 }
 
@@ -137,11 +190,28 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     showRestaurants,
     restaurantsLoading,
     onToggleRestaurants,
+    showHotels,
+    hotelsLoading,
+    onToggleHotels,
+    trafficLayerEnabled,
+    trafficMode,
+    tomtomTileUrl,
+    trafficRouteSegments,
+    trafficIncidents,
+    focusedTrafficIncident,
+    onClearFocusedTrafficIncident,
+    trafficLoading,
+    onToggleTrafficLayer,
+    onOpenTrafficSettings,
   }) => {
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<L.Map | null>(null);
     const tileLayerRef = useRef<L.TileLayer | null>(null);
+    const trafficTileLayerRef = useRef<L.TileLayer | null>(null);
     const routeLayerRef = useRef<L.LayerGroup | null>(null);
+    const trafficSegmentLayerRef = useRef<L.LayerGroup | null>(null);
+    const trafficIncidentLayerRef = useRef<L.LayerGroup | null>(null);
+    const trafficMarkersByIdRef = useRef<Map<string, L.Marker>>(new Map());
     const liveTrackLayerRef = useRef<L.LayerGroup | null>(null);
     const poiLayerRef = useRef<L.LayerGroup | null>(null);
     const poiMarkersByIdRef = useRef<Map<string, L.Marker>>(new Map());
@@ -173,9 +243,16 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         zoomControl: false,
       });
 
+      // Dedicated pane above route overlays & immune to dark-mode base tile filter
+      const trafficPane = map.createPane('trafficPane');
+      trafficPane.style.zIndex = '420';
+      trafficPane.style.pointerEvents = 'none';
+
       routeLayerRef.current = L.layerGroup().addTo(map);
+      trafficSegmentLayerRef.current = L.layerGroup().addTo(map);
       liveTrackLayerRef.current = L.layerGroup().addTo(map);
       poiLayerRef.current = L.layerGroup().addTo(map);
+      trafficIncidentLayerRef.current = L.layerGroup().addTo(map);
       markerLayerRef.current = L.layerGroup().addTo(map);
       focusLayerRef.current = L.layerGroup().addTo(map);
       userLayerRef.current = L.layerGroup().addTo(map);
@@ -199,6 +276,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         map.remove();
         mapRef.current = null;
         tileLayerRef.current = null;
+        trafficTileLayerRef.current = null;
       };
     }, []);
 
@@ -259,23 +337,151 @@ export const MapView: React.FC<MapViewProps> = React.memo(
 
       const activeRoute = routes[selectedRouteIndex] ?? routes[0];
       if (activeRoute) {
+        const showingEstimatedTraffic =
+          trafficLayerEnabled && !tomtomTileUrl && trafficRouteSegments.length > 0;
+
         L.polyline(activeRoute.geometry, {
           color: mapStyle === 'dark' ? '#0f172a' : '#ffffff',
-          weight: 10,
-          opacity: 0.9,
+          weight: showingEstimatedTraffic ? 11 : 10,
+          opacity: 0.92,
           lineCap: 'round',
           lineJoin: 'round',
         }).addTo(group);
 
-        L.polyline(activeRoute.geometry, {
-          color: '#0d9488',
-          weight: 5.5,
-          opacity: 0.98,
+        if (!showingEstimatedTraffic) {
+          L.polyline(activeRoute.geometry, {
+            color: '#0d9488',
+            weight: 5.5,
+            opacity: trafficLayerEnabled && tomtomTileUrl ? 0.52 : 0.98,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(group);
+        }
+      }
+    }, [routes, selectedRouteIndex, mapStyle, trafficLayerEnabled, tomtomTileUrl, trafficRouteSegments.length]);
+
+    // Real-time TomTom Traffic Flow tiles overlay (green / yellow / red on all roads)
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      if (trafficTileLayerRef.current) {
+        map.removeLayer(trafficTileLayerRef.current);
+        trafficTileLayerRef.current = null;
+      }
+
+      if (trafficLayerEnabled && tomtomTileUrl) {
+        trafficTileLayerRef.current = L.tileLayer(tomtomTileUrl, {
+          pane: 'trafficPane',
+          maxZoom: 20,
+          opacity: 0.92,
+          attribution: 'Tráfico en vivo &copy; TomTom',
+        }).addTo(map);
+      }
+    }, [trafficLayerEnabled, tomtomTileUrl]);
+
+    // Free-mode visual green / yellow / red route condition segments
+    useEffect(() => {
+      const group = trafficSegmentLayerRef.current;
+      if (!group) return;
+      group.clearLayers();
+
+      if (!trafficLayerEnabled || tomtomTileUrl || trafficRouteSegments.length === 0) return;
+
+      trafficRouteSegments.forEach((seg) => {
+        if (seg.coordinates.length < 2) return;
+        const line = L.polyline(seg.coordinates, {
+          color: TRAFFIC_SEVERITY_COLORS[seg.severity],
+          weight: 6.5,
+          opacity: 0.96,
           lineCap: 'round',
           lineJoin: 'round',
-        }).addTo(group);
+        });
+        line.bindTooltip(seg.reason, { sticky: true, direction: 'top' });
+        line.addTo(group);
+      });
+    }, [trafficLayerEnabled, tomtomTileUrl, trafficRouteSegments]);
+
+    // Traffic & road-weather incident markers
+    useEffect(() => {
+      const group = trafficIncidentLayerRef.current;
+      if (!group) return;
+      group.clearLayers();
+      trafficMarkersByIdRef.current.clear();
+
+      if (!trafficLayerEnabled || trafficIncidents.length === 0) return;
+
+      trafficIncidents.forEach((inc) => {
+        const marker = L.marker([inc.lat, inc.lng], {
+          icon: createTrafficIncidentIcon(inc),
+          zIndexOffset: inc.severity === 'heavy' ? 420 : 320,
+        });
+
+        const roleLabel =
+          inc.source === 'weather'
+            ? 'Clima en vía'
+            : inc.severity === 'heavy'
+              ? 'Alerta de tráfico'
+              : 'Tránsito moderado';
+
+        const delayNote =
+          inc.delaySeconds >= 60 ? ` · Demora est. +${formatDuration(inc.delaySeconds)}` : '';
+
+        marker.bindPopup(
+          `<div class="rl-popup">
+            <div class="rl-popup-role">${escapeHtml(roleLabel)}${escapeHtml(delayNote)}</div>
+            <div class="rl-popup-title">${escapeHtml(inc.title)}</div>
+            <div class="rl-popup-hint">${escapeHtml(inc.roadName)} · ${escapeHtml(inc.description)}</div>
+          </div>`
+        );
+
+        marker.on('popupclose', () => {
+          onClearFocusedTrafficIncident();
+        });
+
+        marker.addTo(group);
+        trafficMarkersByIdRef.current.set(inc.id, marker);
+      });
+    }, [trafficLayerEnabled, trafficIncidents, onClearFocusedTrafficIncident]);
+
+    // Fly to focused traffic/weather incident
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !focusedTrafficIncident) return;
+
+      const targetZoom = Math.max(map.getZoom(), 14);
+      const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT_PX;
+      if (isDesktop && sidebarOpen) {
+        const point = map.project(
+          [focusedTrafficIncident.lat, focusedTrafficIncident.lng],
+          targetZoom
+        );
+        const offsetCenter = map.unproject(L.point(point.x - 210, point.y), targetZoom);
+        map.flyTo(offsetCenter, targetZoom, { duration: 0.65 });
+      } else {
+        map.flyTo([focusedTrafficIncident.lat, focusedTrafficIncident.lng], targetZoom, {
+          duration: 0.65,
+        });
       }
-    }, [routes, selectedRouteIndex, mapStyle]);
+
+      const existing = trafficMarkersByIdRef.current.get(focusedTrafficIncident.id);
+      if (existing) {
+        existing.openPopup();
+      } else {
+        L.popup()
+          .setLatLng([focusedTrafficIncident.lat, focusedTrafficIncident.lng])
+          .setContent(
+            `<div class="rl-popup">
+              <div class="rl-popup-role">${
+                focusedTrafficIncident.source === 'weather' ? 'Clima en vía' : 'Incidente vial'
+              }</div>
+              <div class="rl-popup-title">${escapeHtml(focusedTrafficIncident.title)}</div>
+              <div class="rl-popup-hint">${escapeHtml(focusedTrafficIncident.description)}</div>
+            </div>`
+          )
+          .openOn(map);
+      }
+    }, [focusedTrafficIncident, sidebarOpen]);
 
     // Draw draggable waypoint markers
     useEffect(() => {
@@ -423,7 +629,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       }).addTo(group);
     }, [liveTrack]);
 
-    // Draw POI markers (nearest parking, fuel stations, restaurants)
+    // Draw POI markers (nearest parking, fuel stations, restaurants, hotels)
     useEffect(() => {
       const group = poiLayerRef.current;
       if (!group) return;
@@ -441,7 +647,9 @@ export const MapView: React.FC<MapViewProps> = React.memo(
             ? 'Parqueadero más cercano'
             : poi.category === 'fuel'
               ? 'Estación de servicio'
-              : 'Restaurante en ruta';
+              : poi.category === 'hotel'
+                ? 'Hotel en ruta'
+                : 'Restaurante en ruta';
 
         const detailLine =
           poi.category === 'parking'
@@ -630,6 +838,23 @@ export const MapView: React.FC<MapViewProps> = React.memo(
             <Crosshair size={18} />
           </button>
 
+          <button
+            type="button"
+            className={`map-ctrl-btn traffic-toggle ${trafficLayerEnabled ? 'active' : ''} ${
+              trafficMode === 'tomtom' && trafficLayerEnabled ? 'live' : ''
+            } ${trafficLoading ? 'spinning' : ''}`}
+            onClick={onToggleTrafficLayer}
+            title={
+              trafficLayerEnabled
+                ? 'Ocultar capa visual de tránsito'
+                : 'Mostrar capa visual de tránsito (verde/amarillo/rojo)'
+            }
+            aria-label="Alternar capa de tránsito en el mapa"
+            aria-pressed={trafficLayerEnabled}
+          >
+            <TrafficCone size={18} />
+          </button>
+
           {validWaypointsCount > 0 && (
             <button
               type="button"
@@ -669,9 +894,53 @@ export const MapView: React.FC<MapViewProps> = React.memo(
               >
                 <Utensils size={17} />
               </button>
+
+              <button
+                type="button"
+                className={`map-ctrl-btn poi-hotel ${showHotels ? 'active' : ''} ${
+                  hotelsLoading ? 'spinning' : ''
+                }`}
+                onClick={onToggleHotels}
+                title="Buscar hoteles en ruta"
+                aria-label="Buscar hoteles en ruta"
+                aria-pressed={showHotels}
+              >
+                <BedDouble size={17} />
+              </button>
             </>
           )}
         </div>
+
+        {trafficLayerEnabled && (
+          <div className="map-traffic-legend" role="region" aria-label="Leyenda de tráfico">
+            <div className="traffic-legend-mode">
+              <span className={`traffic-live-dot ${trafficMode === 'tomtom' ? 'live' : 'free'}`} />
+              <span>{trafficMode === 'tomtom' ? 'Tráfico en vivo · TomTom' : 'Estado de vía · Gratis'}</span>
+            </div>
+            <div className="traffic-legend-scale">
+              <span className="legend-item">
+                <i className="swatch fluid" /> Fluido
+              </span>
+              <span className="legend-item">
+                <i className="swatch moderate" /> Moderado
+              </span>
+              <span className="legend-item">
+                <i className="swatch heavy" /> Lento / Alerta
+              </span>
+            </div>
+            {trafficMode === 'free' && (
+              <button
+                type="button"
+                className="traffic-legend-upgrade"
+                onClick={onOpenTrafficSettings}
+                title="Conectar clave gratuita de TomTom para tráfico en vivo en todas las calles"
+              >
+                <KeyRound size={12} />
+                <span>Activar en vivo</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }

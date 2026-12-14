@@ -130,3 +130,40 @@ export function saveVehicleProfile(profile: VehicleProfile): void {
     // Ignore storage errors
   }
 }
+
+export function loadTomTomApiKey(): string {
+  try {
+    return (localStorage.getItem(STORAGE_KEYS.tomtomApiKey) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveTomTomApiKey(apiKey: string): void {
+  try {
+    const clean = apiKey.trim();
+    if (clean) {
+      localStorage.setItem(STORAGE_KEYS.tomtomApiKey, clean);
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.tomtomApiKey);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadTrafficLayerEnabled(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.trafficLayerEnabled) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveTrafficLayerEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.trafficLayerEnabled, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+}

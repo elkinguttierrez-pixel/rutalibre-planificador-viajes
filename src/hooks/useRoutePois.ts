@@ -17,6 +17,10 @@ export function useRoutePois(
   const [restaurantPlaces, setRestaurantPlaces] = useState<PoiPlace[]>([]);
   const [restaurantsLoading, setRestaurantsLoading] = useState(false);
 
+  const [showHotels, setShowHotels] = useState(false);
+  const [hotelPlaces, setHotelPlaces] = useState<PoiPlace[]>([]);
+  const [hotelsLoading, setHotelsLoading] = useState(false);
+
   const [focusedPoi, setFocusedPoi] = useState<PoiPlace | null>(null);
 
   const destKey = destination
@@ -120,11 +124,43 @@ export function useRoutePois(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showRestaurants, routeKey]);
 
+  // Fetch hotels along route when toggle is active
+  useEffect(() => {
+    if (!showHotels || !activeRoute || activeRoute.geometry.length < 2) {
+      setHotelPlaces([]);
+      setHotelsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setHotelsLoading(true);
+
+    findRoutePois(activeRoute.geometry, 'hotel', controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) {
+          setHotelPlaces(items);
+        }
+      })
+      .catch((err) => {
+        if ((err as Error).name === 'AbortError') return;
+        setHotelPlaces([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setHotelsLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showHotels, routeKey]);
+
   // Reset en-route toggles cleanly when route disappears
   useEffect(() => {
     if (!activeRoute) {
       setShowFuel(false);
       setShowRestaurants(false);
+      setShowHotels(false);
       setFocusedPoi(null);
     }
   }, [activeRoute]);
@@ -135,6 +171,10 @@ export function useRoutePois(
 
   const toggleRestaurants = useCallback(() => {
     setShowRestaurants((prev) => !prev);
+  }, []);
+
+  const toggleHotels = useCallback(() => {
+    setShowHotels((prev) => !prev);
   }, []);
 
   const clearFocusedPoi = useCallback(() => {
@@ -148,8 +188,17 @@ export function useRoutePois(
     if (nearestParking) items.push(nearestParking);
     if (showFuel) items.push(...fuelPlaces);
     if (showRestaurants) items.push(...restaurantPlaces);
+    if (showHotels) items.push(...hotelPlaces);
     return items;
-  }, [nearestParking, showFuel, fuelPlaces, showRestaurants, restaurantPlaces]);
+  }, [
+    nearestParking,
+    showFuel,
+    fuelPlaces,
+    showRestaurants,
+    restaurantPlaces,
+    showHotels,
+    hotelPlaces,
+  ]);
 
   return {
     parkingPlaces,
@@ -163,6 +212,10 @@ export function useRoutePois(
     restaurantPlaces,
     restaurantsLoading,
     toggleRestaurants,
+    showHotels,
+    hotelPlaces,
+    hotelsLoading,
+    toggleHotels,
     focusedPoi,
     setFocusedPoi,
     clearFocusedPoi,

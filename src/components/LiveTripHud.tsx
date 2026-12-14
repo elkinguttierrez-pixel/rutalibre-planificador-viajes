@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pause, Play, Square } from 'lucide-react';
-import { LiveTripSnapshot } from '../types';
+import { evaluateLiveGpsTraffic } from '../services/traffic';
+import { LiveTripSnapshot, RouteOption } from '../types';
 import {
   formatElapsedTime,
   formatSpeedKmh,
@@ -9,18 +10,22 @@ import {
 
 interface LiveTripHudProps {
   trip: LiveTripSnapshot;
+  activeRoute?: RouteOption;
   onPause: () => void;
   onResume: () => void;
   onFinish: () => void;
 }
 
 export const LiveTripHud: React.FC<LiveTripHudProps> = React.memo(
-  ({ trip, onPause, onResume, onFinish }) => {
+  ({ trip, activeRoute, onPause, onResume, onFinish }) => {
     if (trip.status !== 'running' && trip.status !== 'paused') {
       return null;
     }
 
     const isRunning = trip.status === 'running';
+    const liveFlow = isRunning
+      ? evaluateLiveGpsTraffic(trip.speedKmh, trip.elapsedSeconds, activeRoute)
+      : null;
 
     return (
       <div className="live-map-hud" role="region" aria-label="Velocímetro y datos del viaje en vivo">
@@ -42,6 +47,16 @@ export const LiveTripHud: React.FC<LiveTripHudProps> = React.memo(
           <strong className="live-mono">{formatTripKilometers(trip.distanceMeters)}</strong>
           <span>km</span>
         </div>
+
+        {liveFlow && (
+          <>
+            <div className="hud-divider" />
+            <span className={`hud-traffic-pill ${liveFlow.severity}`} title="Estado estimado por velocidad GPS">
+              <i className={`swatch ${liveFlow.severity}`} />
+              <span>{liveFlow.label}</span>
+            </span>
+          </>
+        )}
 
         <div className="hud-actions">
           <button

@@ -30,6 +30,22 @@ export function buildWazeUrl(waypoints: Waypoint[]): string | null {
   return `https://waze.com/ul?ll=${target.lat},${target.lng}&navigate=yes`;
 }
 
+export function buildGoogleMapsTrafficUrl(center: { lat: number; lng: number }, zoom = 11): string {
+  return `https://www.google.com/maps/@${center.lat.toFixed(5)},${center.lng.toFixed(5)},${zoom}z/data=!5m1!1e1`;
+}
+
+export function buildWazeLiveMapUrl(waypoints: Waypoint[], fallbackCenter?: { lat: number; lng: number }): string {
+  const valid = waypoints.filter((w) => w.lat !== null && w.lng !== null);
+  if (valid.length >= 2) {
+    const origin = valid[0];
+    const dest = valid[valid.length - 1];
+    return `https://www.waze.com/es/live-map/directions?from=ll.${origin.lat}%2C${origin.lng}&to=ll.${dest.lat}%2C${dest.lng}`;
+  }
+  const lat = fallbackCenter?.lat ?? 4.65;
+  const lng = fallbackCenter?.lng ?? -74.08;
+  return `https://www.waze.com/es/live-map?latlng=${lat.toFixed(5)}%2C${lng.toFixed(5)}`;
+}
+
 function escapeXml(value: string): string {
   return value
     .replace(/&/g, '&amp;')

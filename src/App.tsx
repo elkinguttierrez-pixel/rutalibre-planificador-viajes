@@ -19,14 +19,16 @@ import { LiveTripPanel } from './components/LiveTripPanel';
 import { MapView } from './components/MapView';
 import { RouteDetails } from './components/RouteDetails';
 import { StopInput } from './components/StopInput';
+import { TrafficMonitorCard } from './components/TrafficMonitorCard';
 import { WelcomeCard } from './components/WelcomeCard';
 import { DEFAULT_MAP_CENTER } from './config/constants';
 import { useLiveTrip } from './hooks/useLiveTrip';
 import { useRoutePois } from './hooks/useRoutePois';
 import { useToast } from './hooks/useToast';
+import { useTrafficMonitor } from './hooks/useTrafficMonitor';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { useVehicle } from './hooks/useVehicle';
-import { LatLng, SavedTrip } from './types';
+import { LatLng, SavedTrip, TrafficIncident } from './types';
 
 const SavedTripsPanel = lazy(() => import('./components/SavedTripsPanel'));
 const VehiclePanel = lazy(() => import('./components/VehiclePanel'));
@@ -42,6 +44,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<SidebarTab>('plan');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [prefillRefuelKm, setPrefillRefuelKm] = useState<number | null>(null);
+  const [openTrafficSettingsSignal, setOpenTrafficSettingsSignal] = useState(0);
   const mapCenterRef = useRef<LatLng>(DEFAULT_MAP_CENTER);
 
   const handleCenterChange = useCallback((center: LatLng) => {
@@ -92,9 +95,31 @@ export const App: React.FC = () => {
   }, [planner.validWaypoints]);
 
   const routePois = useRoutePois(activeRoute, destinationCoords);
+  const traffic = useTrafficMonitor(activeRoute, showToast);
   const effectiveUserLocation = liveTrip.trip.currentPosition ?? planner.userLocation;
   const shouldFollowLive =
     liveTrip.trip.status === 'running' && liveTrip.followUser;
+
+  const handleOpenTrafficSettings = useCallback(() => {
+    setSidebarOpen(true);
+    setActiveTab('plan');
+    setOpenTrafficSettingsSignal((n) => n + 1);
+  }, []);
+
+  const handleSaveTrafficApiKey = useCallback(
+    (apiKey: string) => traffic.saveApiKey(apiKey, mapCenterRef.current),
+    [traffic]
+  );
+
+  const handleFocusTrafficIncident = useCallback(
+    (incident: TrafficIncident) => {
+      if (!traffic.trafficLayerEnabled) {
+        traffic.setTrafficLayerEnabled(true);
+      }
+      traffic.setFocusedIncident(incident);
+    },
+    [traffic]
+  );
 
   return (
     <div className="app-root">
@@ -127,6 +152,19 @@ export const App: React.FC = () => {
         showRestaurants={routePois.showRestaurants}
         restaurantsLoading={routePois.restaurantsLoading}
         onToggleRestaurants={routePois.toggleRestaurants}
+        showHotels={routePois.showHotels}
+        hotelsLoading={routePois.hotelsLoading}
+        onToggleHotels={routePois.toggleHotels}
+        trafficLayerEnabled={traffic.trafficLayerEnabled}
+        trafficMode={traffic.mode}
+        tomtomTileUrl={traffic.tomtomTileUrl}
+        trafficRouteSegments={traffic.summary.routeSegments}
+        trafficIncidents={traffic.summary.incidents}
+        focusedTrafficIncident={traffic.focusedIncident}
+        onClearFocusedTrafficIncident={traffic.clearFocusedIncident}
+        trafficLoading={traffic.loading}
+        onToggleTrafficLayer={traffic.toggleTrafficLayer}
+        onOpenTrafficSettings={handleOpenTrafficSettings}
       />
 
       {!sidebarOpen && (
@@ -144,6 +182,7 @@ export const App: React.FC = () => {
 
           <LiveTripHud
             trip={liveTrip.trip}
+            activeRoute={activeRoute}
             onPause={liveTrip.pauseTrip}
             onResume={liveTrip.resumeTrip}
             onFinish={liveTrip.finishTrip}
@@ -314,6 +353,27 @@ export const App: React.FC = () => {
                 </div>
               )}
 
+              <TrafficMonitorCard
+                hasRoute={Boolean(activeRoute)}
+                waypoints={planner.waypoints}
+                mapCenter={mapCenterRef.current}
+                trafficLayerEnabled={traffic.trafficLayerEnabled}
+                trafficMode={traffic.mode}
+                hasTomTomKey={traffic.hasTomTomKey}
+                isEnvKey={traffic.isEnvKey}
+                loading={traffic.loading}
+                validatingKey={traffic.validatingKey}
+                error={traffic.error}
+                summary={traffic.summary}
+                focusedIncidentId={traffic.focusedIncident?.id ?? null}
+                openSettingsSignal={openTrafficSettingsSignal}
+                onToggleTrafficLayer={traffic.toggleTrafficLayer}
+                onRefresh={traffic.refreshNow}
+                onFocusIncident={handleFocusTrafficIncident}
+                onSaveApiKey={handleSaveTrafficApiKey}
+                onClearApiKey={traffic.clearApiKey}
+              />
+
               {!planner.routingLoading && planner.routes.length > 0 && (
                 <RouteDetails
                   waypoints={planner.waypoints}
@@ -338,10 +398,15 @@ export const App: React.FC = () => {
                   restaurantPlaces={routePois.restaurantPlaces}
                   restaurantsLoading={routePois.restaurantsLoading}
                   onToggleRestaurants={routePois.toggleRestaurants}
+                  showHotels={routePois.showHotels}
+                  hotelPlaces={routePois.hotelPlaces}
+                  hotelsLoading={routePois.hotelsLoading}
+                  onToggleHotels={routePois.toggleHotels}
                   focusedPoiId={routePois.focusedPoi?.id ?? null}
                   onFocusPoi={routePois.setFocusedPoi}
                   onAddPoiAsStop={planner.handleAddPoiAsStop}
                   onRouteToParking={planner.handleRouteToParking}
+                  trafficDelaySeconds={traffic.summary.totalDelaySeconds}
                 />
               )}
 

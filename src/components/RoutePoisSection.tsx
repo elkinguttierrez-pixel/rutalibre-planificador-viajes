@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BedDouble,
   ChevronDown,
   ChevronUp,
   Fuel,
@@ -25,6 +26,10 @@ interface RoutePoisSectionProps {
   restaurantPlaces: PoiPlace[];
   restaurantsLoading: boolean;
   onToggleRestaurants: () => void;
+  showHotels: boolean;
+  hotelPlaces: PoiPlace[];
+  hotelsLoading: boolean;
+  onToggleHotels: () => void;
   focusedPoiId: string | null;
   onFocusPoi: (poi: PoiPlace) => void;
   onAddPoiAsStop: (poi: PoiPlace) => void;
@@ -44,6 +49,10 @@ export const RoutePoisSection: React.FC<RoutePoisSectionProps> = React.memo(
     restaurantPlaces,
     restaurantsLoading,
     onToggleRestaurants,
+    showHotels,
+    hotelPlaces,
+    hotelsLoading,
+    onToggleHotels,
     focusedPoiId,
     onFocusPoi,
     onAddPoiAsStop,
@@ -54,10 +63,14 @@ export const RoutePoisSection: React.FC<RoutePoisSectionProps> = React.memo(
     const activeRoutePois: PoiPlace[] = [
       ...(showFuel ? fuelPlaces : []),
       ...(showRestaurants ? restaurantPlaces : []),
+      ...(showHotels ? hotelPlaces : []),
     ].sort((a, b) => (a.routeKm ?? 0) - (b.routeKm ?? 0));
 
-    const isSearchingRoutePois = (showFuel && fuelLoading) || (showRestaurants && restaurantsLoading);
-    const hasAnyRouteToggle = showFuel || showRestaurants;
+    const isSearchingRoutePois =
+      (showFuel && fuelLoading) ||
+      (showRestaurants && restaurantsLoading) ||
+      (showHotels && hotelsLoading);
+    const hasAnyRouteToggle = showFuel || showRestaurants || showHotels;
 
     return (
       <div className="poi-sections">
@@ -155,7 +168,7 @@ export const RoutePoisSection: React.FC<RoutePoisSectionProps> = React.memo(
           )}
         </div>
 
-        {/* En-route search buttons: Fuel stations & Restaurants */}
+        {/* En-route search buttons: Fuel stations, Restaurants & Hotels */}
         <div className="route-pois-card">
           <div className="section-mini-title" style={{ marginBottom: 4 }}>
             <MapPin size={13} />
@@ -192,6 +205,19 @@ export const RoutePoisSection: React.FC<RoutePoisSectionProps> = React.memo(
                 <span className="poi-count-badge">{restaurantPlaces.length}</span>
               )}
             </button>
+
+            <button
+              type="button"
+              className={`poi-toggle-btn hotel ${showHotels ? 'active' : ''}`}
+              aria-pressed={showHotels}
+              onClick={onToggleHotels}
+            >
+              {hotelsLoading ? <Loader2 size={14} className="spin" /> : <BedDouble size={14} />}
+              <span>Hoteles</span>
+              {showHotels && !hotelsLoading && (
+                <span className="poi-count-badge">{hotelPlaces.length}</span>
+              )}
+            </button>
           </div>
 
           {isSearchingRoutePois && (
@@ -210,7 +236,14 @@ export const RoutePoisSection: React.FC<RoutePoisSectionProps> = React.memo(
               ) : (
                 <div className="poi-results-list">
                   {activeRoutePois.map((poi) => {
-                    const isFuel = poi.category === 'fuel';
+                    const icon =
+                      poi.category === 'fuel' ? (
+                        <Fuel size={12} />
+                      ) : poi.category === 'hotel' ? (
+                        <BedDouble size={12} />
+                      ) : (
+                        <Utensils size={12} />
+                      );
                     return (
                       <div
                         key={poi.id}
@@ -221,9 +254,7 @@ export const RoutePoisSection: React.FC<RoutePoisSectionProps> = React.memo(
                           className="poi-result-main"
                           onClick={() => onFocusPoi(poi)}
                         >
-                          <span className={`poi-dot-icon ${poi.category}`}>
-                            {isFuel ? <Fuel size={12} /> : <Utensils size={12} />}
-                          </span>
+                          <span className={`poi-dot-icon ${poi.category}`}>{icon}</span>
                           <span className="poi-result-text">
                             <span className="poi-result-name">{poi.name}</span>
                             <span className="poi-result-sub">

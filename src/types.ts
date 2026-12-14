@@ -129,7 +129,7 @@ export interface VehicleAutonomyStats {
   totalTrackedGallons: number;
 }
 
-export type PoiCategory = 'parking' | 'fuel' | 'restaurant';
+export type PoiCategory = 'parking' | 'fuel' | 'restaurant' | 'hotel';
 
 export interface PoiPlace {
   id: string;
@@ -142,4 +142,79 @@ export interface PoiPlace {
   distanceMeters: number;
   /** Approximate km along the planned route from origin (for en-route POIs) */
   routeKm?: number;
+}
+
+export type TrafficSeverity = 'fluid' | 'moderate' | 'heavy';
+
+export type TrafficMode = 'tomtom' | 'free';
+
+export interface RouteWeatherPoint {
+  id: string;
+  label: string;
+  routeKm: number;
+  lat: number;
+  lng: number;
+  temperatureC: number;
+  precipitationMm: number;
+  windSpeedKmh: number;
+  visibilityMeters: number | null;
+  weatherCode: number;
+  conditionLabel: string;
+  severity: TrafficSeverity;
+}
+
+export type TrafficIncidentCategory =
+  | 'jam'
+  | 'accident'
+  | 'closure'
+  | 'roadworks'
+  | 'weather'
+  | 'hazard';
+
+export interface TrafficIncident {
+  id: string;
+  category: TrafficIncidentCategory;
+  severity: TrafficSeverity;
+  title: string;
+  description: string;
+  roadName: string;
+  lat: number;
+  lng: number;
+  delaySeconds: number;
+  lengthMeters: number;
+  routeKm?: number;
+  source: 'tomtom' | 'weather';
+}
+
+export interface TrafficFlowSample {
+  routeKm: number;
+  lat: number;
+  lng: number;
+  currentSpeedKmh: number;
+  freeFlowSpeedKmh: number;
+  speedRatio: number; // current / freeFlow (0..1)
+  roadClosure: boolean;
+  severity: TrafficSeverity;
+}
+
+export interface TrafficRouteSegment {
+  coordinates: [number, number][];
+  severity: TrafficSeverity;
+  reason: string;
+  speedKmh: number;
+}
+
+export interface TrafficSummary {
+  mode: TrafficMode;
+  overallSeverity: TrafficSeverity;
+  headline: string;
+  detail: string;
+  totalDelaySeconds: number;
+  avgCurrentSpeedKmh: number | null;
+  avgFreeFlowSpeedKmh: number | null;
+  weatherPoints: RouteWeatherPoint[];
+  incidents: TrafficIncident[];
+  flowSamples: TrafficFlowSample[];
+  routeSegments: TrafficRouteSegment[];
+  lastUpdated: Date | null;
 }

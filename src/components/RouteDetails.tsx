@@ -45,10 +45,15 @@ interface RouteDetailsProps {
   restaurantPlaces: PoiPlace[];
   restaurantsLoading: boolean;
   onToggleRestaurants: () => void;
+  showHotels: boolean;
+  hotelPlaces: PoiPlace[];
+  hotelsLoading: boolean;
+  onToggleHotels: () => void;
   focusedPoiId: string | null;
   onFocusPoi: (poi: PoiPlace) => void;
   onAddPoiAsStop: (poi: PoiPlace) => void;
   onRouteToParking: (poi: PoiPlace) => void;
+  trafficDelaySeconds?: number;
 }
 
 function ManeuverIcon({ type, modifier }: { type: string; modifier?: string }) {
@@ -84,10 +89,15 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
     restaurantPlaces,
     restaurantsLoading,
     onToggleRestaurants,
+    showHotels,
+    hotelPlaces,
+    hotelsLoading,
+    onToggleHotels,
     focusedPoiId,
     onFocusPoi,
     onAddPoiAsStop,
     onRouteToParking,
+    trafficDelaySeconds = 0,
   }) => {
     const [directionsOpen, setDirectionsOpen] = useState(false);
 
@@ -111,7 +121,7 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
 
     if (!route) return null;
 
-    const totalTripSeconds = route.duration + totalDwellMinutes * 60;
+    const totalTripSeconds = route.duration + totalDwellMinutes * 60 + trafficDelaySeconds;
     const eta = calculateEta(departureTime, totalTripSeconds);
     const totalStepsCount = route.legs.reduce((sum, leg) => sum + leg.steps.length, 0);
     const routeKm = route.distance / 1000;
@@ -140,7 +150,7 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
           </div>
           <div className="kpi-card">
             <span className="kpi-label">Conducción</span>
-            <strong className="kpi-value">{formatDuration(route.duration)}</strong>
+            <strong className="kpi-value">{formatDuration(route.duration + trafficDelaySeconds)}</strong>
           </div>
           <div className="kpi-card accent">
             <span className="kpi-label">Llegada est.</span>
@@ -222,7 +232,7 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
           </div>
         )}
 
-        {/* Nearest destination parking + en-route fuel & restaurant search */}
+        {/* Nearest destination parking + en-route fuel, restaurant & hotel search */}
         <RoutePoisSection
           parkingPlaces={parkingPlaces}
           nearestParking={nearestParking}
@@ -235,6 +245,10 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
           restaurantPlaces={restaurantPlaces}
           restaurantsLoading={restaurantsLoading}
           onToggleRestaurants={onToggleRestaurants}
+          showHotels={showHotels}
+          hotelPlaces={hotelPlaces}
+          hotelsLoading={hotelsLoading}
+          onToggleHotels={onToggleHotels}
           focusedPoiId={focusedPoiId}
           onFocusPoi={onFocusPoi}
           onAddPoiAsStop={onAddPoiAsStop}

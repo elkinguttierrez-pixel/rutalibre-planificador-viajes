@@ -1,0 +1,799 @@
+/* ==================== TRAFFIC & ROAD CONDITIONS MONITOR ==================== */
+
+.traffic-card {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-shadow: var(--shadow-sm);
+}
+
+.traffic-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.traffic-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.traffic-card-title svg {
+  color: #ea580c;
+}
+
+.traffic-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.traffic-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+}
+
+.traffic-mode-pill.tomtom {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.traffic-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.traffic-live-dot.live {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22);
+}
+
+.traffic-live-dot.free {
+  background: #0284c7;
+}
+
+.traffic-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.traffic-icon-btn:hover:not(:disabled) {
+  background: #ffffff;
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.traffic-icon-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Main toggle button */
+.traffic-layer-toggle {
+  width: 100%;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-radius: 11px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.traffic-layer-toggle:hover {
+  background: #ffffff;
+  border-color: var(--border-strong);
+}
+
+.traffic-layer-toggle.active {
+  background: #f0fdf4;
+  border-color: #22c55e;
+  color: #14532d;
+}
+
+.traffic-layer-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+}
+
+.traffic-tri-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.swatch.fluid {
+  background: #16a34a;
+}
+
+.swatch.moderate {
+  background: #f59e0b;
+}
+
+.swatch.heavy {
+  background: #dc2626;
+}
+
+.traffic-switch-pill {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  flex-shrink: 0;
+}
+
+.traffic-switch-pill.on {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+/* Status banner */
+.traffic-inline-loading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary-dark);
+  padding: 4px 2px;
+}
+
+.traffic-status-banner {
+  border-radius: 11px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.traffic-status-banner.fluid {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.traffic-status-banner.moderate {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.traffic-status-banner.heavy {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.traffic-status-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.traffic-status-headline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.traffic-status-banner.fluid .traffic-status-headline svg {
+  color: #16a34a;
+}
+
+.traffic-status-banner.moderate .traffic-status-headline svg {
+  color: #d97706;
+}
+
+.traffic-status-banner.heavy .traffic-status-headline svg {
+  color: #dc2626;
+}
+
+.traffic-severity-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.traffic-severity-tag.fluid {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.traffic-severity-tag.moderate {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.traffic-severity-tag.heavy {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.traffic-status-detail {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.traffic-metrics-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.traffic-metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: var(--text);
+}
+
+.traffic-metric-chip small {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.traffic-metric-chip.delay {
+  background: #fee2e2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.traffic-updated-at {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.traffic-error-note {
+  font-size: 11.5px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 9px;
+  padding: 6px 8px;
+}
+
+/* Weather strip */
+.traffic-weather-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.traffic-weather-chip {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.traffic-weather-chip.moderate {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.traffic-weather-chip.heavy {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.weather-chip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.weather-chip-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.weather-chip-temp {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.weather-chip-cond {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 0;
+}
+
+.weather-chip-cond svg {
+  flex-shrink: 0;
+}
+
+.weather-chip-cond span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.traffic-weather-chip.fluid .weather-chip-cond svg {
+  color: #f59e0b;
+}
+
+.traffic-weather-chip.moderate .weather-chip-cond svg {
+  color: #d97706;
+}
+
+.traffic-weather-chip.heavy .weather-chip-cond svg {
+  color: #dc2626;
+}
+
+/* Incidents list */
+.traffic-incidents-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.traffic-sub-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.traffic-incidents-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.traffic-incident-item {
+  width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  border-radius: 10px;
+  padding: 7px 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.traffic-incident-item:hover,
+.traffic-incident-item.focused {
+  background: #ffffff;
+  border-color: var(--primary);
+}
+
+.incident-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.incident-dot.fluid {
+  background: #16a34a;
+}
+
+.incident-dot.moderate {
+  background: #f59e0b;
+}
+
+.incident-dot.heavy {
+  background: #dc2626;
+}
+
+.incident-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.incident-body strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.incident-body span {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.traffic-empty-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+/* External live links */
+.traffic-external-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.traffic-ext-link {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+
+.traffic-ext-link:hover {
+  background: #ffffff;
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+
+/* TomTom API key collapsible */
+.traffic-settings-wrap {
+  border-top: 1px solid var(--border);
+  padding-top: 7px;
+}
+
+.traffic-settings-toggle {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--primary-dark);
+  cursor: pointer;
+  text-align: left;
+}
+
+.traffic-settings-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.traffic-settings-body {
+  margin-top: 8px;
+}
+
+.traffic-key-help {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.traffic-key-help a {
+  color: var(--primary-dark);
+  font-weight: 700;
+}
+
+.traffic-key-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.traffic-key-input-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+
+.traffic-key-input-wrap input {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 7px 30px 7px 9px;
+  font-size: 12px;
+  color: var(--text);
+  background: #ffffff;
+  outline: none;
+}
+
+.traffic-key-input-wrap input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+}
+
+.traffic-eye-btn {
+  position: absolute;
+  right: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 3px;
+}
+
+.traffic-save-btn {
+  border: none;
+  background: var(--primary);
+  color: #ffffff;
+  border-radius: 9px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 68px;
+}
+
+.traffic-save-btn:hover:not(:disabled) {
+  background: var(--primary-dark);
+}
+
+.traffic-save-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.traffic-key-active p {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.traffic-clear-key-btn {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.traffic-clear-key-btn:hover {
+  background: #fee2e2;
+}
+
+/* ==================== MAP TRAFFIC BUTTON, LEGEND & PINS ==================== */
+
+.map-ctrl-btn.traffic-toggle.active {
+  background: #ea580c;
+  border-color: #ea580c;
+  color: #ffffff;
+}
+
+.map-ctrl-btn.traffic-toggle.active.live {
+  background: #16a34a;
+  border-color: #16a34a;
+}
+
+.map-traffic-legend {
+  position: absolute;
+  bottom: 24px;
+  right: 16px;
+  z-index: 600;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 14px;
+  padding: 8px 11px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: calc(100vw - 32px);
+}
+
+.traffic-legend-mode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.traffic-legend-scale {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.traffic-legend-upgrade {
+  margin-top: 2px;
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.traffic-legend-upgrade:hover {
+  background: #d1fae5;
+}
+
+.rl-traffic-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.rl-traffic-pin {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.34);
+  transition: transform 0.15s ease;
+}
+
+.rl-traffic-pin:hover {
+  transform: scale(1.14);
+}
+
+.rl-traffic-pin.moderate {
+  background: #d97706;
+}
+
+.rl-traffic-pin.heavy {
+  background: #dc2626;
+}
+
+.rl-traffic-pin.fluid {
+  background: #16a34a;
+}
+
+/* Live HUD traffic chip */
+.hud-traffic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.hud-traffic-pill.fluid {
+  background: rgba(22, 163, 74, 0.18);
+  color: #4ade80;
+}
+
+.hud-traffic-pill.moderate {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+
+.hud-traffic-pill.heavy {
+  background: rgba(220, 38, 38, 0.22);
+  color: #f87171;
+}
+
+@media (max-width: 899px) {
+  .map-traffic-legend {
+    bottom: 72px;
+    right: 12px;
+    padding: 7px 9px;
+  }
+}

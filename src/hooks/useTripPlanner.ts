@@ -381,7 +381,13 @@ export function useTripPlanner(showToast: (message: string) => void) {
   const handleAddPoiAsStop = useCallback(
     (poi: PoiPlace) => {
       const dwellMinutes =
-        poi.category === 'restaurant' ? 45 : poi.category === 'fuel' ? 15 : 0;
+        poi.category === 'hotel'
+          ? 120
+          : poi.category === 'restaurant'
+            ? 45
+            : poi.category === 'fuel'
+              ? 15
+              : 0;
       const newStop: Waypoint = {
         id: createId('wp'),
         shortName: poi.name,

@@ -9,14 +9,24 @@ export const API_ENDPOINTS = {
   osrm:
     (import.meta.env.VITE_OSRM_URL as string | undefined)?.replace(/\/$/, '') ||
     'https://router.project-osrm.org',
+  openMeteo:
+    (import.meta.env.VITE_OPEN_METEO_URL as string | undefined)?.replace(/\/$/, '') ||
+    'https://api.open-meteo.com',
+  tomtom: 'https://api.tomtom.com',
 } as const;
+
+export const ENV_TOMTOM_API_KEY =
+  (import.meta.env.VITE_TOMTOM_API_KEY as string | undefined)?.trim() || '';
 
 export const REQUEST_TIMEOUTS = {
   geocodingMs: 8000,
   routingMs: 14000,
   poiMs: 12000,
+  trafficMs: 12000,
   geolocationMs: 10000,
 } as const;
+
+export const TRAFFIC_REFRESH_INTERVAL_MS = 3 * 60 * 1000;
 
 export const DEFAULT_MAP_CENTER: LatLng = {
   lat: 4.65,
@@ -31,6 +41,8 @@ export const STORAGE_KEYS = {
   trips: 'rutalibre_saved_trips_v1',
   draft: 'rutalibre_draft_waypoints_v1',
   vehicle: 'rutalibre_vehicle_profile_v1',
+  tomtomApiKey: 'rutalibre_tomtom_api_key_v1',
+  trafficLayerEnabled: 'rutalibre_traffic_layer_enabled_v1',
 } as const;
 
 export const DEFAULT_BASE_KM_PER_GALLON = 40;
