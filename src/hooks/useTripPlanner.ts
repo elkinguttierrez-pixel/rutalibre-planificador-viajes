@@ -1,0 +1,438 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createEmptyWaypoint,
+  createExampleTripWaypoints,
+  REQUEST_TIMEOUTS,
+} from '../config/constants';
+import { reverseGeocode } from '../services/geocoding';
+import { calculateRoute, optimizeIntermediateWaypoints } from '../services/routing';
+import { LatLng, RouteOption, RouteStep, SavedTrip, SearchResult, Waypoint } from '../types';
+import { decodeWaypointsFromUrl, encodeWaypointsToUrl } from '../utils/export';
+import { createId, getCurrentTimeInput } from '../utils/format';
+import {
+  loadDraftWaypoints,
+  loadSavedTrips,
+  saveDraftWaypoints,
+  saveTrips,
+} from '../utils/storage';
+
+export function useTripPlanner(showToast: (message: string) => void) {
+  const [waypoints, setWaypoints] = useState<Waypoint[]>(() => {
+    const fromUrl = decodeWaypointsFromUrl();
+    if (fromUrl) return fromUrl;
+    const fromDraft = loadDraftWaypoints();
+    if (fromDraft) return fromDraft;
+    return [createEmptyWaypoint(), createEmptyWaypoint()];
+  });
+
+  const [routes, setRoutes] = useState<RouteOption[]>([]);
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
+  const [routingLoading, setRoutingLoading] = useState(false);
+  const [optimizing, setOptimizing] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
+
+  const [departureTime, setDepartureTime] = useState<string>(() => getCurrentTimeInput());
+  const [pickingWaypointId, setPickingWaypointId] = useState<string | null>(null);
+  const [focusedStep, setFocusedStep] = useState<RouteStep | null>(null);
+  const [fitTrigger, setFitTrigger] = useState(0);
+  const [userLocation, setUserLocation] = useState<LatLng | null>(null);
+  const [locating, setLocating] = useState(false);
+
+  const [savedTrips, setSavedTrips] = useState<SavedTrip[]>(() => loadSavedTrips());
+
+  // Ref keeps latest waypoints accessible in stable callbacks without recreating them
+  const waypointsRef = useRef(waypoints);
+  waypointsRef.current = waypoints;
+
+  // Persist draft waypoints locally
+  useEffect(() => {
+    saveDraftWaypoints(waypoints);
+  }, [waypoints]);
+
+  // Persist saved trips locally
+  useEffect(() => {
+    saveTrips(savedTrips);
+  }, [savedTrips]);
+
+  const validWaypoints = useMemo(
+    () => waypoints.filter((w) => w.lat !== null && w.lng !== null),
+    [waypoints]
+  );
+
+  const coordsSignature = useMemo(
+    () => validWaypoints.map((w) => `${w.lat!.toFixed(5)},${w.lng!.toFixed(5)}`).join('|'),
+    [validWaypoints]
+  );
+
+  // Recalculate route via OSRM whenever coordinates change
+  useEffect(() => {
+    const valid = waypointsRef.current.filter((w) => w.lat !== null && w.lng !== null);
+    if (valid.length < 2) {
+      setRoutes([]);
+      setSelectedRouteIndex(0);
+      setRouteError(null);
+      setFocusedStep(null);
+      setRoutingLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setRoutingLoading(true);
+    setRouteError(null);
+    setFocusedStep(null);
+
+    calculateRoute(valid, controller.signal)
+      .then((calculated) => {
+        if (controller.signal.aborted) return;
+        setRoutes(calculated);
+        setSelectedRouteIndex(0);
+        setFitTrigger((n) => n + 1);
+      })
+      .catch((err) => {
+        if ((err as Error).name === 'AbortError') return;
+        setRoutes([]);
+        setRouteError((err as Error).message || 'No se pudo calcular la ruta.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setRoutingLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [coordsSignature]);
+
+  const handleSelectPlace = useCallback((id: string, result: SearchResult) => {
+    setWaypoints((prev) =>
+      prev.map((w) =>
+        w.id === id
+          ? {
+              ...w,
+              shortName: result.name,
+              label: result.fullLabel,
+              lat: result.lat,
+              lng: result.lng,
+            }
+          : w
+      )
+    );
+    setPickingWaypointId((curr) => (curr === id ? null : curr));
+    setFitTrigger((n) => n + 1);
+  }, []);
+
+  const handleClearWaypoint = useCallback((id: string) => {
+    setWaypoints((prev) =>
+      prev.map((w) =>
+        w.id === id ? { ...w, label: '', shortName: '', lat: null, lng: null } : w
+      )
+    );
+  }, []);
+
+  const handleAddStop = useCallback(() => {
+    setWaypoints((prev) => {
+      const next = [...prev];
+      next.splice(next.length - 1, 0, {
+        ...createEmptyWaypoint(),
+        dwellMinutes: 15,
+      });
+      return next;
+    });
+  }, []);
+
+  const handleRemoveStop = useCallback((id: string) => {
+    setWaypoints((prev) => {
+      if (prev.length <= 2) return prev;
+      return prev.filter((w) => w.id !== id);
+    });
+  }, []);
+
+  const handleMoveWaypoint = useCallback((fromIndex: number, toIndex: number) => {
+    setWaypoints((prev) => {
+      if (toIndex < 0 || toIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIndex, 1);
+      copy.splice(toIndex, 0, moved);
+      return copy;
+    });
+  }, []);
+
+  const handleMoveUp = useCallback(
+    (index: number) => handleMoveWaypoint(index, index - 1),
+    [handleMoveWaypoint]
+  );
+
+  const handleMoveDown = useCallback(
+    (index: number) => handleMoveWaypoint(index, index + 1),
+    [handleMoveWaypoint]
+  );
+
+  const handleReverseRoute = useCallback(() => {
+    setWaypoints((prev) => [...prev].reverse());
+    showToast('Orden de la ruta invertido');
+  }, [showToast]);
+
+  const handleChangeDwell = useCallback((id: string, minutes: number) => {
+    setWaypoints((prev) =>
+      prev.map((w) => (w.id === id ? { ...w, dwellMinutes: minutes } : w))
+    );
+  }, []);
+
+  const handleResetAll = useCallback(() => {
+    setWaypoints([createEmptyWaypoint(), createEmptyWaypoint()]);
+    setRoutes([]);
+    setRouteError(null);
+    setPickingWaypointId(null);
+    setFocusedStep(null);
+    showToast('Planificador reiniciado');
+  }, [showToast]);
+
+  const handleLoadExample = useCallback(() => {
+    setWaypoints(createExampleTripWaypoints());
+    setPickingWaypointId(null);
+    showToast('Ruta de ejemplo cargada: Bogotá → Villa de Leyva → Barichara');
+  }, [showToast]);
+
+  const handleOptimizeStops = useCallback(async () => {
+    const current = waypointsRef.current;
+    const valid = current.filter((w) => w.lat !== null && w.lng !== null);
+    if (valid.length < 4) return;
+    setOptimizing(true);
+    try {
+      const optimized = await optimizeIntermediateWaypoints(current);
+      setWaypoints(optimized);
+      showToast('Paradas intermedias optimizadas para ahorrar tiempo');
+    } catch (err) {
+      showToast((err as Error).message || 'No fue posible optimizar las paradas');
+    } finally {
+      setOptimizing(false);
+    }
+  }, [showToast]);
+
+  const setWaypointFromCoords = useCallback(async (id: string, lat: number, lng: number) => {
+    const tempName = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    setWaypoints((prev) =>
+      prev.map((w) =>
+        w.id === id ? { ...w, lat, lng, shortName: tempName, label: tempName } : w
+      )
+    );
+
+    try {
+      const place = await reverseGeocode(lat, lng);
+      setWaypoints((prev) =>
+        prev.map((w) =>
+          w.id === id
+            ? { ...w, shortName: place.shortName, label: place.label }
+            : w
+        )
+      );
+    } catch {
+      // Keep coordinate label on fallback
+    }
+  }, []);
+
+  const handleTogglePickOnMap = useCallback((id: string) => {
+    setPickingWaypointId((prev) => (prev === id ? null : id));
+  }, []);
+
+  const handleCancelPicking = useCallback(() => {
+    setPickingWaypointId(null);
+  }, []);
+
+  const handleMapClick = useCallback(
+    (lat: number, lng: number) => {
+      if (pickingWaypointId) {
+        const targetId = pickingWaypointId;
+        setPickingWaypointId(null);
+        void setWaypointFromCoords(targetId, lat, lng);
+        return;
+      }
+
+      const emptySlot = waypointsRef.current.find((w) => w.lat === null || w.lng === null);
+      if (emptySlot) {
+        void setWaypointFromCoords(emptySlot.id, lat, lng);
+        return;
+      }
+
+      const newStop: Waypoint = {
+        id: createId('wp'),
+        lat,
+        lng,
+        shortName: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+        label: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+        dwellMinutes: 15,
+      };
+
+      setWaypoints((prev) => {
+        const copy = [...prev];
+        copy.splice(copy.length - 1, 0, newStop);
+        return copy;
+      });
+      showToast('Parada intermedia añadida desde el mapa');
+
+      void reverseGeocode(lat, lng)
+        .then((place) => {
+          setWaypoints((prev) =>
+            prev.map((w) =>
+              w.id === newStop.id
+                ? { ...w, shortName: place.shortName, label: place.label }
+                : w
+            )
+          );
+        })
+        .catch(() => {
+          // Keep coordinate label on fallback
+        });
+    },
+    [pickingWaypointId, setWaypointFromCoords, showToast]
+  );
+
+  const handleMarkerDragEnd = useCallback(
+    (waypointId: string, lat: number, lng: number) => {
+      void setWaypointFromCoords(waypointId, lat, lng);
+    },
+    [setWaypointFromCoords]
+  );
+
+  const handleLocateToWaypoint = useCallback(
+    (targetWaypointId?: string) => {
+      if (!navigator.geolocation) {
+        showToast('Tu navegador no soporta geolocalización GPS');
+        return;
+      }
+      setLocating(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          setUserLocation({ lat: latitude, lng: longitude });
+          setLocating(false);
+
+          const targetId = targetWaypointId ?? waypointsRef.current[0]?.id;
+          if (targetId) {
+            void setWaypointFromCoords(targetId, latitude, longitude);
+            setFitTrigger((n) => n + 1);
+            showToast('Ubicación GPS establecida como origen');
+          }
+        },
+        () => {
+          setLocating(false);
+          showToast('No se pudo obtener tu ubicación. Revisa los permisos del navegador.');
+        },
+        { enableHighAccuracy: true, timeout: REQUEST_TIMEOUTS.geolocationMs }
+      );
+    },
+    [setWaypointFromCoords, showToast]
+  );
+
+  const handleLocateOrigin = useCallback(() => {
+    handleLocateToWaypoint(waypointsRef.current[0]?.id);
+  }, [handleLocateToWaypoint]);
+
+  const handleShareLink = useCallback(async () => {
+    const shareUrl = encodeWaypointsToUrl(waypointsRef.current);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast('Enlace de la ruta copiado al portapapeles');
+    } catch {
+      window.history.replaceState({}, '', shareUrl);
+      showToast('URL actualizada en la barra del navegador');
+    }
+  }, [showToast]);
+
+  const handleSaveTrip = useCallback(
+    (name: string, notes: string) => {
+      const activeRoute = routes[selectedRouteIndex] ?? routes[0];
+      const newTrip: SavedTrip = {
+        id: createId('trip'),
+        name,
+        notes,
+        createdAt: new Date().toISOString(),
+        departureTime,
+        waypoints: waypointsRef.current.map((w) => ({ ...w })),
+        distanceMeters: activeRoute?.distance,
+        durationSeconds: activeRoute?.duration,
+      };
+      setSavedTrips((prev) => [newTrip, ...prev]);
+      showToast(`Viaje "${name}" guardado`);
+    },
+    [departureTime, routes, selectedRouteIndex, showToast]
+  );
+
+  const handleLoadTrip = useCallback(
+    (trip: SavedTrip) => {
+      setWaypoints(trip.waypoints.map((w) => ({ ...w })));
+      setDepartureTime(trip.departureTime || getCurrentTimeInput());
+      showToast(`Viaje "${trip.name}" cargado`);
+    },
+    [showToast]
+  );
+
+  const handleDeleteTrip = useCallback(
+    (id: string) => {
+      setSavedTrips((prev) => prev.filter((t) => t.id !== id));
+      showToast('Viaje eliminado');
+    },
+    [showToast]
+  );
+
+  const handleClearFocusedStep = useCallback(() => {
+    setFocusedStep(null);
+  }, []);
+
+  const pickingWaypointLabel = useMemo(() => {
+    if (!pickingWaypointId) return null;
+    const idx = waypoints.findIndex((w) => w.id === pickingWaypointId);
+    if (idx === -1) return null;
+    if (idx === 0) return 'el Origen (A)';
+    if (idx === waypoints.length - 1) return 'el Destino (B)';
+    return `la Parada ${idx}`;
+  }, [pickingWaypointId, waypoints]);
+
+  const defaultTripName = useMemo(() => {
+    if (validWaypoints.length < 2) return '';
+    return `${validWaypoints[0].shortName} → ${validWaypoints[validWaypoints.length - 1].shortName}`;
+  }, [validWaypoints]);
+
+  return {
+    waypoints,
+    validWaypoints,
+    routes,
+    selectedRouteIndex,
+    setSelectedRouteIndex,
+    routingLoading,
+    optimizing,
+    routeError,
+    departureTime,
+    setDepartureTime,
+    pickingWaypointId,
+    pickingWaypointLabel,
+    focusedStep,
+    setFocusedStep,
+    handleClearFocusedStep,
+    fitTrigger,
+    userLocation,
+    locating,
+    savedTrips,
+    defaultTripName,
+    handleSelectPlace,
+    handleClearWaypoint,
+    handleAddStop,
+    handleRemoveStop,
+    handleMoveUp,
+    handleMoveDown,
+    handleReverseRoute,
+    handleChangeDwell,
+    handleResetAll,
+    handleLoadExample,
+    handleOptimizeStops,
+    handleTogglePickOnMap,
+    handleCancelPicking,
+    handleMapClick,
+    handleMarkerDragEnd,
+    handleLocateToWaypoint,
+    handleLocateOrigin,
+    handleShareLink,
+    handleSaveTrip,
+    handleLoadTrip,
+    handleDeleteTrip,
+  };
+}

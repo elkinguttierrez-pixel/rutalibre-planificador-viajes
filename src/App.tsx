@@ -1,0 +1,294 @@
+import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowUpDown,
+  Bookmark,
+  Car,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Loader2,
+  Map as MapIcon,
+  Plus,
+  RotateCcw,
+  Wand2,
+} from 'lucide-react';
+import { MapView } from './components/MapView';
+import { RouteDetails } from './components/RouteDetails';
+import { StopInput } from './components/StopInput';
+import { WelcomeCard } from './components/WelcomeCard';
+import { DEFAULT_MAP_CENTER } from './config/constants';
+import { useToast } from './hooks/useToast';
+import { useTripPlanner } from './hooks/useTripPlanner';
+import { LatLng, SavedTrip } from './types';
+
+const SavedTripsPanel = lazy(() => import('./components/SavedTripsPanel'));
+
+export const App: React.FC = () => {
+  const { toast, showToast } = useToast();
+  const planner = useTripPlanner(showToast);
+
+  const [activeTab, setActiveTab] = useState<'plan' | 'saved'>('plan');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const mapCenterRef = useRef<LatLng>(DEFAULT_MAP_CENTER);
+
+  const handleCenterChange = useCallback((center: LatLng) => {
+    mapCenterRef.current = center;
+  }, []);
+
+  const handleLoadExampleAndShowPlan = useCallback(() => {
+    planner.handleLoadExample();
+    setActiveTab('plan');
+  }, [planner]);
+
+  const handleLoadSavedTrip = useCallback(
+    (trip: SavedTrip) => {
+      planner.handleLoadTrip(trip);
+      setActiveTab('plan');
+    },
+    [planner]
+  );
+
+  return (
+    <div className="app-root">
+      <MapView
+        waypoints={planner.waypoints}
+        routes={planner.routes}
+        selectedRouteIndex={planner.selectedRouteIndex}
+        onSelectRoute={planner.setSelectedRouteIndex}
+        onMapClick={planner.handleMapClick}
+        onMarkerDragEnd={planner.handleMarkerDragEnd}
+        onCenterChange={handleCenterChange}
+        pickingWaypointLabel={planner.pickingWaypointLabel}
+        onCancelPicking={planner.handleCancelPicking}
+        focusedStep={planner.focusedStep}
+        onClearFocusedStep={planner.handleClearFocusedStep}
+        fitTrigger={planner.fitTrigger}
+        sidebarOpen={sidebarOpen}
+        onLocateUser={planner.handleLocateOrigin}
+        locating={planner.locating}
+        userLocation={planner.userLocation}
+      />
+
+      {!sidebarOpen && (
+        <button
+          type="button"
+          className="sidebar-reopen-btn"
+          onClick={() => setSidebarOpen(true)}
+          aria-label="Abrir planificador"
+        >
+          <Car size={18} />
+          <span>Planificador</span>
+          <ChevronRight size={16} />
+        </button>
+      )}
+
+      <aside className={`planner-panel ${sidebarOpen ? 'open' : 'closed'}`}>
+        <header className="panel-header">
+          <div className="brand">
+            <div className="brand-icon">
+              <Car size={20} />
+            </div>
+            <div>
+              <h1>RutaLibre</h1>
+              <p>Planificador de viajes · OpenStreetMap</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="collapse-btn"
+            onClick={() => setSidebarOpen(false)}
+            title="Ocultar panel para ver mapa completo"
+            aria-label="Ocultar panel"
+          >
+            <ChevronLeft size={18} />
+          </button>
+        </header>
+
+        <nav className="panel-tabs" role="tablist" aria-label="Secciones">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'plan'}
+            className={`tab-btn ${activeTab === 'plan' ? 'active' : ''}`}
+            onClick={() => setActiveTab('plan')}
+          >
+            <Compass size={15} />
+            <span>Planificar ruta</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'saved'}
+            className={`tab-btn ${activeTab === 'saved' ? 'active' : ''}`}
+            onClick={() => setActiveTab('saved')}
+          >
+            <Bookmark size={15} />
+            <span>Mis viajes</span>
+            {planner.savedTrips.length > 0 && (
+              <span className="tab-count">{planner.savedTrips.length}</span>
+            )}
+          </button>
+        </nav>
+
+        <div className="panel-scroll">
+          {activeTab === 'plan' ? (
+            <>
+              <section className="stops-card">
+                <div className="stops-list">
+                  {planner.waypoints.map((wp, idx) => (
+                    <StopInput
+                      key={wp.id}
+                      waypoint={wp}
+                      index={idx}
+                      total={planner.waypoints.length}
+                      mapCenterRef={mapCenterRef}
+                      isPicking={planner.pickingWaypointId === wp.id}
+                      onSelectPlace={planner.handleSelectPlace}
+                      onClear={planner.handleClearWaypoint}
+                      onRemove={planner.handleRemoveStop}
+                      onMoveUp={planner.handleMoveUp}
+                      onMoveDown={planner.handleMoveDown}
+                      onStartPickOnMap={planner.handleTogglePickOnMap}
+                      onUseCurrentLocation={planner.handleLocateToWaypoint}
+                      onChangeDwell={planner.handleChangeDwell}
+                    />
+                  ))}
+                </div>
+
+                <div className="stops-toolbar">
+                  <button
+                    type="button"
+                    className="btn-add-stop"
+                    onClick={planner.handleAddStop}
+                  >
+                    <Plus size={15} />
+                    <span>Agregar parada</span>
+                  </button>
+
+                  <div className="stops-toolbar-right">
+                    {planner.validWaypoints.length >= 4 && (
+                      <button
+                        type="button"
+                        className="tool-chip accent"
+                        onClick={planner.handleOptimizeStops}
+                        disabled={planner.optimizing}
+                        title="Reordenar paradas intermedias para reducir el tiempo total"
+                      >
+                        {planner.optimizing ? (
+                          <Loader2 size={13} className="spin" />
+                        ) : (
+                          <Wand2 size={13} />
+                        )}
+                        <span>Optimizar</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="tool-chip"
+                      onClick={planner.handleReverseRoute}
+                      title="Invertir origen y destino"
+                    >
+                      <ArrowUpDown size={13} />
+                      <span>Invertir</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="tool-chip"
+                      onClick={planner.handleResetAll}
+                      title="Limpiar ruta"
+                      aria-label="Limpiar ruta"
+                    >
+                      <RotateCcw size={13} />
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {planner.routingLoading && (
+                <div className="status-card loading">
+                  <Loader2 size={18} className="spin" />
+                  <span>Calculando la mejor ruta en carro con OSRM...</span>
+                </div>
+              )}
+
+              {planner.routeError && !planner.routingLoading && (
+                <div className="status-card error" role="alert">
+                  <AlertCircle size={18} />
+                  <span>{planner.routeError}</span>
+                </div>
+              )}
+
+              {!planner.routingLoading && planner.routes.length > 0 && (
+                <RouteDetails
+                  waypoints={planner.waypoints}
+                  routes={planner.routes}
+                  selectedRouteIndex={planner.selectedRouteIndex}
+                  onSelectRoute={planner.setSelectedRouteIndex}
+                  departureTime={planner.departureTime}
+                  onChangeDepartureTime={planner.setDepartureTime}
+                  focusedStepId={planner.focusedStep?.id ?? null}
+                  onSelectStep={planner.setFocusedStep}
+                  onShareLink={planner.handleShareLink}
+                />
+              )}
+
+              {!planner.routingLoading &&
+                !planner.routeError &&
+                planner.routes.length === 0 && (
+                  <WelcomeCard onLoadExample={handleLoadExampleAndShowPlan} />
+                )}
+            </>
+          ) : (
+            <Suspense
+              fallback={
+                <div className="status-card loading">
+                  <Loader2 size={16} className="spin" />
+                  <span>Cargando viajes guardados...</span>
+                </div>
+              }
+            >
+              <SavedTripsPanel
+                trips={planner.savedTrips}
+                canSaveCurrent={planner.validWaypoints.length >= 2}
+                defaultTripName={planner.defaultTripName}
+                onSaveTrip={planner.handleSaveTrip}
+                onLoadTrip={handleLoadSavedTrip}
+                onDeleteTrip={planner.handleDeleteTrip}
+              />
+            </Suspense>
+          )}
+        </div>
+      </aside>
+
+      <button
+        type="button"
+        className="mobile-sheet-toggle"
+        onClick={() => setSidebarOpen((prev) => !prev)}
+      >
+        {sidebarOpen ? (
+          <>
+            <MapIcon size={16} />
+            <span>Ver mapa</span>
+          </>
+        ) : (
+          <>
+            <Car size={16} />
+            <span>Ver ruta</span>
+          </>
+        )}
+      </button>
+
+      {toast && (
+        <div className="toast-pill" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;
