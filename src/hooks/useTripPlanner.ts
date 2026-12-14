@@ -22,12 +22,44 @@ import {
   encodeWaypointsToUrl,
 } from '../utils/export';
 import { createId, getCurrentTimeInput } from '../utils/format';
+import { haversineMeters } from '../utils/geo';
 import {
   loadDraftWaypoints,
   loadSavedTrips,
   saveDraftWaypoints,
   saveTrips,
 } from '../utils/storage';
+
+const NEW_TRIP_ENDPOINT_DISTANCE_METERS = 500;
+
+export interface ClearedStopsSnapshot {
+  stops: Waypoint[];
+  reason: string;
+}
+
+interface ClearedEndpointsMemory {
+  origin?: LatLng;
+  destination?: LatLng;
+}
+
+function hasStopContent(w: Waypoint): boolean {
+  return (w.lat !== null && w.lng !== null) || Boolean(w.shortName.trim() || w.label.trim());
+}
+
+function clearRouteUrlParams(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('r') || url.searchParams.has('dest')) {
+      url.searchParams.delete('r');
+      url.searchParams.delete('dest');
+      const next = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState({}, '', next);
+    }
+  } catch {
+    // Ignore history API errors
+  }
+}
 
 function isCoordinateLike(text: string): boolean {
   return /^-?\d{1,2}\.\d+\s*,\s*-?\d{1,3}\.\d+$/.test(text.trim());
@@ -93,10 +125,36 @@ export function useTripPlanner(showToast: (message: string) => void) {
   const [locating, setLocating] = useState(false);
 
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>(() => loadSavedTrips());
+  const [clearedStopsSnapshot, setClearedStopsSnapshot] =
+    useState<ClearedStopsSnapshot | null>(null);
+  const [lastAddedStopId, setLastAddedStopId] = useState<string | null>(null);
+  const [tripCompletedFlag, setTripCompletedFlag] = useState(false);
 
   // Ref keeps latest waypoints accessible in stable callbacks without recreating them
   const waypointsRef = useRef(waypoints);
   waypointsRef.current = waypoints;
+
+  // Tracks whether an origin + destination trip was already established
+  const hadEstablishedTripRef = useRef(
+    initialUrlState.waypoints.length >= 2 &&
+      initialUrlState.waypoints[0].lat !== null &&
+      initialUrlState.waypoints[0].lng !== null &&
+      initialUrlState.waypoints[initialUrlState.waypoints.length - 1].lat !== null &&
+      initialUrlState.waypoints[initialUrlState.waypoints.length - 1].lng !== null
+  );
+  const clearedEndpointsRef = useRef<ClearedEndpointsMemory>({});
+
+  // Sync established-trip state whenever both origin and destination are populated
+  useEffect(() => {
+    if (waypoints.length >= 2) {
+      const origin = waypoints[0];
+      const dest = waypoints[waypoints.length - 1];
+      if (origin.lat !== null && origin.lng !== null && dest.lat !== null && dest.lng !== null) {
+        hadEstablishedTripRef.current = true;
+        clearedEndpointsRef.current = {};
+      }
+    }
+  }, [waypoints]);
 
   // Persist draft waypoints locally
   useEffect(() => {
@@ -194,25 +252,184 @@ export function useTripPlanner(showToast: (message: string) => void) {
     return () => controller.abort();
   }, [coordsSignature]);
 
-  const handleSelectPlace = useCallback((id: string, result: SearchResult) => {
-    setWaypoints((prev) =>
-      prev.map((w) =>
-        w.id === id
-          ? {
-              ...w,
-              shortName: result.name,
-              label: result.fullLabel,
-              lat: result.lat,
-              lng: result.lng,
-            }
-          : w
-      )
-    );
-    setPickingWaypointId((curr) => (curr === id ? null : curr));
-    setFitTrigger((n) => n + 1);
+  const formatClearedCount = useCallback((count: number) => {
+    return count === 1 ? 'Se borró 1 parada anterior' : `Se borraron ${count} paradas anteriores`;
   }, []);
 
+  const evaluateEndpointNewTrip = useCallback(
+    (current: Waypoint[], targetId: string, nextLat: number, nextLng: number): boolean => {
+      if (current.length <= 2) return false;
+      const idx = current.findIndex((w) => w.id === targetId);
+      if (idx !== 0 && idx !== current.length - 1) return false;
+
+      const role = idx === 0 ? 'origin' : 'destination';
+      const target = current[idx];
+
+      if (target.lat !== null && target.lng !== null && hadEstablishedTripRef.current) {
+        return (
+          haversineMeters({ lat: target.lat, lng: target.lng }, { lat: nextLat, lng: nextLng }) >
+          NEW_TRIP_ENDPOINT_DISTANCE_METERS
+        );
+      }
+
+      const remembered = clearedEndpointsRef.current[role];
+      if (remembered) {
+        return (
+          haversineMeters(remembered, { lat: nextLat, lng: nextLng }) >
+          NEW_TRIP_ENDPOINT_DISTANCE_METERS
+        );
+      }
+
+      return false;
+    },
+    []
+  );
+
+  const handleClearIntermediateStops = useCallback(
+    (reason = 'Paradas intermedias borradas', silent = false): number => {
+      const current = waypointsRef.current;
+      if (current.length <= 2) return 0;
+
+      const removed = current.slice(1, -1);
+      const removedIds = new Set(removed.map((w) => w.id));
+      const nextWaypoints = [current[0], current[current.length - 1]];
+
+      setWaypoints(nextWaypoints);
+      setPickingWaypointId((curr) => (curr && removedIds.has(curr) ? null : curr));
+      setLastAddedStopId(null);
+      setTripCompletedFlag(false);
+      clearedEndpointsRef.current = {};
+
+      if (removed.some(hasStopContent)) {
+        setClearedStopsSnapshot({ stops: removed, reason });
+      } else {
+        setClearedStopsSnapshot(null);
+      }
+
+      if (!silent) {
+        showToast(formatClearedCount(removed.length));
+      }
+      return removed.length;
+    },
+    [formatClearedCount, showToast]
+  );
+
+  const handleRestoreClearedStops = useCallback(() => {
+    if (!clearedStopsSnapshot || clearedStopsSnapshot.stops.length === 0) return;
+    const toRestore = clearedStopsSnapshot.stops;
+    setWaypoints((prev) => {
+      if (prev.length < 2) return prev;
+      return [prev[0], ...toRestore.map((w) => ({ ...w })), prev[prev.length - 1]];
+    });
+    setClearedStopsSnapshot(null);
+    setTripCompletedFlag(false);
+    showToast(
+      toRestore.length === 1
+        ? '1 parada restaurada'
+        : `${toRestore.length} paradas restauradas`
+    );
+  }, [clearedStopsSnapshot, showToast]);
+
+  const handleDismissClearedStops = useCallback(() => {
+    setClearedStopsSnapshot(null);
+  }, []);
+
+  const markCurrentTripFinished = useCallback(() => {
+    setTripCompletedFlag(true);
+  }, []);
+
+  const handleAutoFocusHandled = useCallback(() => {
+    setLastAddedStopId(null);
+  }, []);
+
+  const handleSelectPlace = useCallback(
+    (id: string, result: SearchResult) => {
+      const current = waypointsRef.current;
+      const idx = current.findIndex((w) => w.id === id);
+      const isIntermediate = idx > 0 && idx < current.length - 1;
+      const shouldClearStops = evaluateEndpointNewTrip(current, id, result.lat, result.lng);
+
+      if (shouldClearStops) {
+        const removed = current.slice(1, -1);
+        const removedIds = new Set(removed.map((w) => w.id));
+        const origin =
+          idx === 0
+            ? {
+                ...current[0],
+                shortName: result.name,
+                label: result.fullLabel,
+                lat: result.lat,
+                lng: result.lng,
+              }
+            : current[0];
+        const dest =
+          idx === current.length - 1
+            ? {
+                ...current[current.length - 1],
+                shortName: result.name,
+                label: result.fullLabel,
+                lat: result.lat,
+                lng: result.lng,
+              }
+            : current[current.length - 1];
+
+        setWaypoints([origin, dest]);
+        hadEstablishedTripRef.current =
+          origin.lat !== null && origin.lng !== null && dest.lat !== null && dest.lng !== null;
+        clearedEndpointsRef.current = {};
+        setTripCompletedFlag(false);
+        setPickingWaypointId((curr) => (curr === id || (curr && removedIds.has(curr)) ? null : curr));
+
+        if (removed.some(hasStopContent)) {
+          setClearedStopsSnapshot({
+            stops: removed,
+            reason: 'Nuevo viaje · paradas anteriores borradas',
+          });
+        } else {
+          setClearedStopsSnapshot(null);
+        }
+        showToast(`Nuevo viaje · ${formatClearedCount(removed.length)}`);
+      } else {
+        setWaypoints((prev) =>
+          prev.map((w) =>
+            w.id === id
+              ? {
+                  ...w,
+                  shortName: result.name,
+                  label: result.fullLabel,
+                  lat: result.lat,
+                  lng: result.lng,
+                }
+              : w
+          )
+        );
+        if (isIntermediate) {
+          clearedEndpointsRef.current = {};
+          setClearedStopsSnapshot(null);
+          setTripCompletedFlag(false);
+        }
+        setPickingWaypointId((curr) => (curr === id ? null : curr));
+      }
+
+      setFitTrigger((n) => n + 1);
+    },
+    [evaluateEndpointNewTrip, formatClearedCount, showToast]
+  );
+
   const handleClearWaypoint = useCallback((id: string) => {
+    const current = waypointsRef.current;
+    const idx = current.findIndex((w) => w.id === id);
+    if (idx !== -1 && current.length > 2 && hadEstablishedTripRef.current) {
+      const target = current[idx];
+      if (target.lat !== null && target.lng !== null) {
+        if (idx === 0) {
+          clearedEndpointsRef.current.origin = { lat: target.lat, lng: target.lng };
+        } else if (idx === current.length - 1) {
+          clearedEndpointsRef.current.destination = { lat: target.lat, lng: target.lng };
+        }
+      }
+    }
+
     setWaypoints((prev) =>
       prev.map((w) =>
         w.id === id ? { ...w, label: '', shortName: '', lat: null, lng: null } : w
@@ -221,14 +438,19 @@ export function useTripPlanner(showToast: (message: string) => void) {
   }, []);
 
   const handleAddStop = useCallback(() => {
+    const newStop: Waypoint = {
+      ...createEmptyWaypoint(),
+      dwellMinutes: 15,
+    };
     setWaypoints((prev) => {
       const next = [...prev];
-      next.splice(next.length - 1, 0, {
-        ...createEmptyWaypoint(),
-        dwellMinutes: 15,
-      });
+      next.splice(next.length - 1, 0, newStop);
       return next;
     });
+    clearedEndpointsRef.current = {};
+    setClearedStopsSnapshot(null);
+    setTripCompletedFlag(false);
+    setLastAddedStopId(newStop.id);
   }, []);
 
   const handleRemoveStop = useCallback((id: string) => {
@@ -236,11 +458,12 @@ export function useTripPlanner(showToast: (message: string) => void) {
       if (prev.length <= 2) return prev;
       return prev.filter((w) => w.id !== id);
     });
+    setPickingWaypointId((curr) => (curr === id ? null : curr));
   }, []);
 
   const handleMoveWaypoint = useCallback((fromIndex: number, toIndex: number) => {
     setWaypoints((prev) => {
-      if (toIndex < 0 || toIndex >= prev.length) return prev;
+      if (fromIndex === toIndex || toIndex < 0 || toIndex >= prev.length) return prev;
       const copy = [...prev];
       const [moved] = copy.splice(fromIndex, 1);
       copy.splice(toIndex, 0, moved);
@@ -276,12 +499,23 @@ export function useTripPlanner(showToast: (message: string) => void) {
     setPickingWaypointId(null);
     setFocusedStep(null);
     setIncomingSharedDestination(null);
-    showToast('Planificador reiniciado');
+    setClearedStopsSnapshot(null);
+    setLastAddedStopId(null);
+    setTripCompletedFlag(false);
+    setDepartureTime(getCurrentTimeInput());
+    hadEstablishedTripRef.current = false;
+    clearedEndpointsRef.current = {};
+    clearRouteUrlParams();
+    showToast('Nuevo viaje iniciado · Ruta y paradas limpias');
   }, [showToast]);
 
   const handleLoadExample = useCallback(() => {
     setWaypoints(createExampleTripWaypoints());
     setPickingWaypointId(null);
+    setClearedStopsSnapshot(null);
+    setLastAddedStopId(null);
+    setTripCompletedFlag(false);
+    clearedEndpointsRef.current = {};
     showToast('Ruta de ejemplo cargada: Bogotá → Villa de Leyva → Barichara');
   }, [showToast]);
 
@@ -301,27 +535,82 @@ export function useTripPlanner(showToast: (message: string) => void) {
     }
   }, [showToast]);
 
-  const setWaypointFromCoords = useCallback(async (id: string, lat: number, lng: number) => {
-    const tempName = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-    setWaypoints((prev) =>
-      prev.map((w) =>
-        w.id === id ? { ...w, lat, lng, shortName: tempName, label: tempName } : w
-      )
-    );
+  const setWaypointFromCoords = useCallback(
+    async (
+      id: string,
+      lat: number,
+      lng: number,
+      options?: { allowNewTripClear?: boolean }
+    ) => {
+      const tempName = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      const current = waypointsRef.current;
+      const idx = current.findIndex((w) => w.id === id);
+      const isIntermediate = idx > 0 && idx < current.length - 1;
+      const shouldClearStops =
+        Boolean(options?.allowNewTripClear) && evaluateEndpointNewTrip(current, id, lat, lng);
 
-    try {
-      const place = await reverseGeocode(lat, lng);
-      setWaypoints((prev) =>
-        prev.map((w) =>
-          w.id === id
-            ? { ...w, shortName: place.shortName, label: place.label }
-            : w
-        )
-      );
-    } catch {
-      // Keep coordinate label on fallback
-    }
-  }, []);
+      if (shouldClearStops) {
+        const removed = current.slice(1, -1);
+        const removedIds = new Set(removed.map((w) => w.id));
+        const origin =
+          idx === 0
+            ? { ...current[0], lat, lng, shortName: tempName, label: tempName }
+            : current[0];
+        const dest =
+          idx === current.length - 1
+            ? {
+                ...current[current.length - 1],
+                lat,
+                lng,
+                shortName: tempName,
+                label: tempName,
+              }
+            : current[current.length - 1];
+
+        setWaypoints([origin, dest]);
+        hadEstablishedTripRef.current =
+          origin.lat !== null && origin.lng !== null && dest.lat !== null && dest.lng !== null;
+        clearedEndpointsRef.current = {};
+        setTripCompletedFlag(false);
+        setPickingWaypointId((curr) => (curr && removedIds.has(curr) ? null : curr));
+
+        if (removed.some(hasStopContent)) {
+          setClearedStopsSnapshot({
+            stops: removed,
+            reason: 'Nuevo viaje · paradas anteriores borradas',
+          });
+        } else {
+          setClearedStopsSnapshot(null);
+        }
+        showToast(`Nuevo viaje · ${formatClearedCount(removed.length)}`);
+      } else {
+        setWaypoints((prev) =>
+          prev.map((w) =>
+            w.id === id ? { ...w, lat, lng, shortName: tempName, label: tempName } : w
+          )
+        );
+        if (isIntermediate) {
+          clearedEndpointsRef.current = {};
+          setClearedStopsSnapshot(null);
+          setTripCompletedFlag(false);
+        }
+      }
+
+      try {
+        const place = await reverseGeocode(lat, lng);
+        setWaypoints((prev) =>
+          prev.map((w) =>
+            w.id === id
+              ? { ...w, shortName: place.shortName, label: place.label }
+              : w
+          )
+        );
+      } catch {
+        // Keep coordinate label on fallback
+      }
+    },
+    [evaluateEndpointNewTrip, formatClearedCount, showToast]
+  );
 
   const handleTogglePickOnMap = useCallback((id: string) => {
     setPickingWaypointId((prev) => (prev === id ? null : id));
@@ -336,13 +625,13 @@ export function useTripPlanner(showToast: (message: string) => void) {
       if (pickingWaypointId) {
         const targetId = pickingWaypointId;
         setPickingWaypointId(null);
-        void setWaypointFromCoords(targetId, lat, lng);
+        void setWaypointFromCoords(targetId, lat, lng, { allowNewTripClear: true });
         return;
       }
 
       const emptySlot = waypointsRef.current.find((w) => w.lat === null || w.lng === null);
       if (emptySlot) {
-        void setWaypointFromCoords(emptySlot.id, lat, lng);
+        void setWaypointFromCoords(emptySlot.id, lat, lng, { allowNewTripClear: true });
         return;
       }
 
@@ -360,6 +649,9 @@ export function useTripPlanner(showToast: (message: string) => void) {
         copy.splice(copy.length - 1, 0, newStop);
         return copy;
       });
+      clearedEndpointsRef.current = {};
+      setClearedStopsSnapshot(null);
+      setTripCompletedFlag(false);
       showToast('Parada intermedia añadida desde el mapa');
 
       void reverseGeocode(lat, lng)
@@ -381,7 +673,7 @@ export function useTripPlanner(showToast: (message: string) => void) {
 
   const handleMarkerDragEnd = useCallback(
     (waypointId: string, lat: number, lng: number) => {
-      void setWaypointFromCoords(waypointId, lat, lng);
+      void setWaypointFromCoords(waypointId, lat, lng, { allowNewTripClear: false });
     },
     [setWaypointFromCoords]
   );
@@ -401,9 +693,19 @@ export function useTripPlanner(showToast: (message: string) => void) {
 
           const targetId = targetWaypointId ?? waypointsRef.current[0]?.id;
           if (targetId) {
-            void setWaypointFromCoords(targetId, latitude, longitude);
+            const willClear = evaluateEndpointNewTrip(
+              waypointsRef.current,
+              targetId,
+              latitude,
+              longitude
+            );
+            void setWaypointFromCoords(targetId, latitude, longitude, {
+              allowNewTripClear: true,
+            });
             setFitTrigger((n) => n + 1);
-            showToast('Ubicación GPS establecida como origen');
+            if (!willClear) {
+              showToast('Ubicación GPS establecida como origen');
+            }
           }
         },
         () => {
@@ -413,7 +715,7 @@ export function useTripPlanner(showToast: (message: string) => void) {
         { enableHighAccuracy: true, timeout: REQUEST_TIMEOUTS.geolocationMs }
       );
     },
-    [setWaypointFromCoords, showToast]
+    [evaluateEndpointNewTrip, setWaypointFromCoords, showToast]
   );
 
   const handleLocateOrigin = useCallback(() => {
@@ -454,6 +756,10 @@ export function useTripPlanner(showToast: (message: string) => void) {
     (trip: SavedTrip) => {
       setWaypoints(trip.waypoints.map((w) => ({ ...w })));
       setDepartureTime(trip.departureTime || getCurrentTimeInput());
+      setClearedStopsSnapshot(null);
+      setLastAddedStopId(null);
+      setTripCompletedFlag(false);
+      clearedEndpointsRef.current = {};
       showToast(`Viaje "${trip.name}" cargado`);
     },
     [showToast]
@@ -494,6 +800,9 @@ export function useTripPlanner(showToast: (message: string) => void) {
         copy.splice(Math.max(1, copy.length - 1), 0, newStop);
         return copy;
       });
+      clearedEndpointsRef.current = {};
+      setClearedStopsSnapshot(null);
+      setTripCompletedFlag(false);
       showToast(`Parada agregada: ${poi.name}`);
     },
     [showToast]
@@ -524,15 +833,26 @@ export function useTripPlanner(showToast: (message: string) => void) {
       const current = waypointsRef.current;
       const hasOrigin =
         current.length > 0 && current[0].lat !== null && current[0].lng !== null;
+      const origin = current.length >= 1 ? current[0] : createEmptyWaypoint();
       const targetDestId =
         current.length >= 2 ? current[current.length - 1].id : createId('wp');
+      const removed = current.length > 2 ? current.slice(1, -1) : [];
+      const removedIds = new Set(removed.map((w) => w.id));
 
-      setWaypoints((prev) => {
-        const copy = prev.length >= 2 ? [...prev] : [createEmptyWaypoint(), createEmptyWaypoint()];
-        const lastIdx = copy.length - 1;
-        copy[lastIdx] = buildDestinationWaypoint(dest, targetDestId);
-        return copy;
-      });
+      // Clear any intermediate stops from a previous trip when applying a new shared destination
+      setWaypoints([origin, buildDestinationWaypoint(dest, targetDestId)]);
+      clearedEndpointsRef.current = {};
+      setTripCompletedFlag(false);
+      setPickingWaypointId((curr) => (curr && removedIds.has(curr) ? null : curr));
+
+      if (removed.some(hasStopContent)) {
+        setClearedStopsSnapshot({
+          stops: removed,
+          reason: 'Nuevo destino compartido · paradas anteriores borradas',
+        });
+      } else {
+        setClearedStopsSnapshot(null);
+      }
 
       if (!hasOrigin) {
         setIncomingSharedDestination(dest);
@@ -540,10 +860,11 @@ export function useTripPlanner(showToast: (message: string) => void) {
         setIncomingSharedDestination(null);
       }
       setFitTrigger((n) => n + 1);
+      const baseToast = dest.senderName
+        ? `Destino cargado: ubicación de ${dest.senderName}`
+        : `Destino establecido: ${dest.name}`;
       showToast(
-        dest.senderName
-          ? `Destino cargado: ubicación de ${dest.senderName}`
-          : `Destino establecido: ${dest.name}`
+        removed.length > 0 ? `${baseToast} · ${formatClearedCount(removed.length)}` : baseToast
       );
 
       if (isCoordinateLike(dest.name)) {
@@ -568,12 +889,30 @@ export function useTripPlanner(showToast: (message: string) => void) {
           });
       }
     },
-    [showToast]
+    [formatClearedCount, showToast]
   );
 
   const handleDismissSharedDestination = useCallback(() => {
     setIncomingSharedDestination(null);
   }, []);
+
+  const intermediateStopsCount = useMemo(
+    () => Math.max(0, waypoints.length - 2),
+    [waypoints.length]
+  );
+
+  const totalDwellMinutes = useMemo(
+    () =>
+      waypoints
+        .slice(1, -1)
+        .reduce((acc, w) => acc + (w.dwellMinutes || 0), 0),
+    [waypoints]
+  );
+
+  const hasAnyRouteContent = useMemo(
+    () => waypoints.length > 2 || waypoints.some(hasStopContent),
+    [waypoints]
+  );
 
   const pickingWaypointLabel = useMemo(() => {
     if (!pickingWaypointId) return null;
@@ -592,6 +931,12 @@ export function useTripPlanner(showToast: (message: string) => void) {
   return {
     waypoints,
     validWaypoints,
+    intermediateStopsCount,
+    totalDwellMinutes,
+    hasAnyRouteContent,
+    clearedStopsSnapshot,
+    lastAddedStopId,
+    tripCompletedFlag,
     routes,
     selectedRouteIndex,
     setSelectedRouteIndex,
@@ -615,6 +960,12 @@ export function useTripPlanner(showToast: (message: string) => void) {
     handleClearWaypoint,
     handleAddStop,
     handleRemoveStop,
+    handleClearIntermediateStops,
+    handleRestoreClearedStops,
+    handleDismissClearedStops,
+    markCurrentTripFinished,
+    handleAutoFocusHandled,
+    handleMoveWaypoint,
     handleMoveUp,
     handleMoveDown,
     handleReverseRoute,

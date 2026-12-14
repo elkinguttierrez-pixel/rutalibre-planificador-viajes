@@ -26,10 +26,12 @@ import {
 interface LiveTripPanelProps {
   trip: LiveTripSnapshot;
   plannedDistanceMeters?: number;
+  intermediateStopsCount?: number;
   vehicleStats: VehicleAutonomyStats;
   followUser: boolean;
   onToggleFollow: () => void;
   onStart: () => void;
+  onStartNewTrip?: () => void;
   onPause: () => void;
   onResume: () => void;
   onFinish: () => void;
@@ -41,10 +43,12 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
   ({
     trip,
     plannedDistanceMeters,
+    intermediateStopsCount = 0,
     vehicleStats,
     followUser,
     onToggleFollow,
     onStart,
+    onStartNewTrip,
     onPause,
     onResume,
     onFinish,
@@ -111,8 +115,20 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
             </div>
           </div>
 
+          {intermediateStopsCount > 0 && (
+            <p className="live-summary-stops-note">
+              {intermediateStopsCount === 1
+                ? 'Al iniciar otro viaje se borrará 1 parada intermedia anterior.'
+                : `Al iniciar otro viaje se borrarán las ${intermediateStopsCount} paradas intermedias anteriores.`}
+            </p>
+          )}
+
           <div className="live-summary-actions">
-            <button type="button" className="btn-primary" onClick={onStart}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={onStartNewTrip ?? onStart}
+            >
               <RotateCcw size={14} />
               <span>Iniciar otro viaje</span>
             </button>

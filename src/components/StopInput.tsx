@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Clock,
   Crosshair,
+  GripVertical,
   Loader2,
   MapPin,
   MousePointerClick,
@@ -13,6 +14,14 @@ import {
 import { DWELL_OPTIONS } from '../config/constants';
 import { searchPlaces } from '../services/geocoding';
 import { LatLng, SearchResult, Waypoint } from '../types';
+import { formatDistance, formatDuration } from '../utils/format';
+
+export interface StopLegMeta {
+  distanceMeters: number;
+  durationSeconds: number;
+  etaText: string;
+  dayOffset: number;
+}
 
 interface StopInputProps {
   waypoint: Waypoint;
@@ -20,6 +29,15 @@ interface StopInputProps {
   total: number;
   mapCenterRef: React.RefObject<LatLng>;
   isPicking: boolean;
+  shouldAutoFocus?: boolean;
+  onAutoFocusHandled?: () => void;
+  legMeta?: StopLegMeta;
+  isDragging?: boolean;
+  dropPosition?: 'above' | 'below' | null;
+  onDragStart?: (index: number) => void;
+  onDragOverRow?: (index: number, position: 'above' | 'below') => void;
+  onDropRow?: (index: number, position: 'above' | 'below') => void;
+  onDragEnd?: () => void;
   onSelectPlace: (id: string, result: SearchResult) => void;
   onClear: (id: string) => void;
   onRemove?: (id: string) => void;
@@ -37,6 +55,15 @@ export const StopInput: React.FC<StopInputProps> = React.memo(
     total,
     mapCenterRef,
     isPicking,
+    shouldAutoFocus = false,
+    onAutoFocusHandled,
+    legMeta,
+    isDragging = false,
+    dropPosition = null,
+    onDragStart,
+    onDragOverRow,
+    onDropRow,
+    onDragEnd,
     onSelectPlace,
     onClear,
     onRemove,
@@ -49,6 +76,7 @@ export const StopInput: React.FC<StopInputProps> = React.memo(
     const isOrigin = index === 0;
     const isDestination = index === total - 1;
     const isIntermediate = !isOrigin && !isDestination;
+    const hasCoords = waypoint.lat !== null && waypoint.lng !== null;
 
     const [query, setQuery] = useState(waypoint.shortName || waypoint.label);
     const [results, setResults] = useState<SearchResult[]>([]);
@@ -58,7 +86,15 @@ export const StopInput: React.FC<StopInputProps> = React.memo(
     const [hasSearched, setHasSearched] = useState(false);
 
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const inputRef = useRef<HTMLInputElement | null>(null);
     const userTypedRef = useRef(false);
+
+    // Auto-focus newly added intermediate stops
+    useEffect(() => {
+      if (!shouldAutoFocus) return;
+      inputRef.current?.focus();
+      onAutoFocusHandled?.();
+    }, [shouldAutoFocus, onAutoFocusHandled]);
 
     // Sync external updates (marker drag, map click, reordering, loading saved trip)
     useEffect(() => {
@@ -157,18 +193,88 @@ export const StopInput: React.FC<StopInputProps> = React.memo(
         : `Parada intermedia ${index}...`;
 
     const badgeLabel = isOrigin ? 'A' : isDestination ? 'B' : String(index);
-    const badgeClass = isOrigin ? 'badge-origin' : isDestination ? 'badge-dest' : 'badge-stop';
+    const badgeClass = isOrigin
+      ? 'badge-origin'
+      : isDestination
+        ? 'badge-dest'
+        : hasCoords
+          ? 'badge-stop'
+          : 'badge-stop badge-pending';
+
+    const rowClasses = [
+      'stop-row',
+      isIntermediate ? 'is-intermediate' : '',
+      isPicking ? 'is-picking' : '',
+      isDragging ? 'is-dragging' : '',
+      dropPosition === 'above' ? 'drop-above' : '',
+      dropPosition === 'below' ? 'drop-below' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const handleRowDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+      if (!onDragOverRow) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const rect = e.currentTarget.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      onDragOverRow(index, e.clientY < midY ? 'above' : 'below');
+    };
+
+    const handleRowDrop = (e: React.DragEvent<HTMLDivElement>) => {
+      if (!onDropRow) return;
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      onDropRow(index, e.clientY < midY ? 'above' : 'below');
+    };
 
     return (
-      <div ref={containerRef} className={`stop-row ${isPicking ? 'is-picking' : ''}`}>
+      <div
+        ref={containerRef}
+        className={rowClasses}
+        onDragOver={handleRowDragOver}
+        onDrop={handleRowDrop}
+      >
         <div className="stop-rail">
-          <span className={`stop-badge ${badgeClass}`}>{badgeLabel}</span>
+          <span
+            className={`stop-badge ${badgeClass}`}
+            title={
+              isOrigin
+                ? 'Origen'
+                : isDestination
+                  ? 'Destino'
+                  : hasCoords
+                    ? `Parada ${index}`
+                    : `Parada ${index} (sin ubicación)`
+            }
+          >
+            {badgeLabel}
+          </span>
           {!isDestination && <span className="stop-connector" />}
         </div>
 
         <div className="stop-body">
           <div className="stop-input-wrap">
+            {total > 2 && onDragStart && (
+              <span
+                className="stop-drag-handle"
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', String(index));
+                  onDragStart(index);
+                }}
+                onDragEnd={() => onDragEnd?.()}
+                title="Arrastra para reordenar"
+                aria-label="Arrastra para reordenar"
+              >
+                <GripVertical size={14} />
+              </span>
+            )}
+
             <input
+              ref={inputRef}
               type="text"
               className="stop-input"
               value={query}
@@ -237,28 +343,44 @@ export const StopInput: React.FC<StopInputProps> = React.memo(
           </div>
 
           <div className="stop-meta-row">
-            {isIntermediate && onChangeDwell && (
-              <label className="dwell-chip" title="Tiempo estimado de descanso o parada">
-                <Clock size={12} />
-                <span>Parada:</span>
-                <select
-                  value={waypoint.dwellMinutes}
-                  onChange={(e) => onChangeDwell(waypoint.id, Number(e.target.value))}
-                >
-                  {DWELL_OPTIONS.map((min) => (
-                    <option key={min} value={min}>
-                      {min === 0 ? 'De paso' : min >= 60 ? `${min / 60} h` : `${min} min`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <div className="stop-meta-left">
+              {isIntermediate && onChangeDwell && (
+                <label className="dwell-chip" title="Tiempo estimado de descanso o parada">
+                  <Clock size={11} />
+                  <select
+                    value={waypoint.dwellMinutes}
+                    onChange={(e) => onChangeDwell(waypoint.id, Number(e.target.value))}
+                    aria-label="Duración de la parada"
+                  >
+                    {DWELL_OPTIONS.map((min) => (
+                      <option key={min} value={min}>
+                        {min === 0 ? 'De paso' : min >= 60 ? `${min / 60} h` : `${min} min`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
-            {waypoint.lat !== null && waypoint.lng !== null && !isIntermediate && (
-              <span className="coords-hint">
-                {waypoint.lat.toFixed(4)}, {waypoint.lng.toFixed(4)}
-              </span>
-            )}
+              {legMeta ? (
+                <span
+                  className="stop-eta-chip"
+                  title={`Tramo: ${formatDistance(legMeta.distanceMeters)} · ${formatDuration(legMeta.durationSeconds)}`}
+                >
+                  <strong>{legMeta.etaText}</strong>
+                  {legMeta.dayOffset > 0 && <sup className="stop-day-sup">+{legMeta.dayOffset}d</sup>}
+                  <span>· {formatDistance(legMeta.distanceMeters)}</span>
+                </span>
+              ) : isIntermediate && !hasCoords ? (
+                <span className="stop-pending-hint">Escribe o haz clic en el mapa</span>
+              ) : (
+                hasCoords &&
+                !isIntermediate && (
+                  <span className="coords-hint">
+                    {waypoint.lat!.toFixed(4)}, {waypoint.lng!.toFixed(4)}
+                  </span>
+                )
+              )}
+            </div>
 
             <div className="stop-order-btns">
               {index > 0 && onMoveUp && (

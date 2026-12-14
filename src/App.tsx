@@ -7,19 +7,22 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Eraser,
   Fuel,
   Loader2,
   Map as MapIcon,
   Plus,
   RotateCcw,
+  Undo2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { LiveTripHud } from './components/LiveTripHud';
 import { LiveTripPanel } from './components/LiveTripPanel';
 import { MapView } from './components/MapView';
 import { RouteDetails } from './components/RouteDetails';
 import { ShareLocationCard } from './components/ShareLocationCard';
-import { StopInput } from './components/StopInput';
+import { StopInput, StopLegMeta } from './components/StopInput';
 import { TrafficMonitorCard } from './components/TrafficMonitorCard';
 import { WelcomeCard } from './components/WelcomeCard';
 import { DEFAULT_MAP_CENTER } from './config/constants';
@@ -30,6 +33,7 @@ import { useTrafficMonitor } from './hooks/useTrafficMonitor';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { useVehicle } from './hooks/useVehicle';
 import { LatLng, SavedTrip, TrafficIncident } from './types';
+import { calculateEta, formatDuration } from './utils/format';
 
 const SavedTripsPanel = lazy(() => import('./components/SavedTripsPanel'));
 const VehiclePanel = lazy(() => import('./components/VehiclePanel'));
@@ -47,10 +51,91 @@ export const App: React.FC = () => {
   const [prefillRefuelKm, setPrefillRefuelKm] = useState<number | null>(null);
   const [openTrafficSettingsSignal, setOpenTrafficSettingsSignal] = useState(0);
   const [openShareLocationSignal, setOpenShareLocationSignal] = useState(0);
+  const [draggingStopIndex, setDraggingStopIndex] = useState<number | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<{
+    index: number;
+    position: 'above' | 'below';
+  } | null>(null);
   const mapCenterRef = useRef<LatLng>(DEFAULT_MAP_CENTER);
 
   const handleCenterChange = useCallback((center: LatLng) => {
     mapCenterRef.current = center;
+  }, []);
+
+  const handleFinishLiveTrip = useCallback(() => {
+    liveTrip.finishTrip();
+    planner.markCurrentTripFinished();
+  }, [liveTrip, planner]);
+
+  const handleStartLiveTrip = useCallback(() => {
+    let clearedCount = 0;
+    if (planner.tripCompletedFlag && planner.intermediateStopsCount > 0) {
+      clearedCount = planner.handleClearIntermediateStops(
+        'Nuevo viaje iniciado · paradas anteriores borradas',
+        true
+      );
+    }
+    liveTrip.startTrip();
+    if (clearedCount > 0 && navigator.geolocation) {
+      showToast(
+        clearedCount === 1
+          ? 'Nuevo viaje iniciado · Se borró 1 parada anterior'
+          : `Nuevo viaje iniciado · Se borraron ${clearedCount} paradas anteriores`
+      );
+    }
+  }, [liveTrip, planner, showToast]);
+
+  const handleStartAnotherLiveTrip = useCallback(() => {
+    const clearedCount = planner.handleClearIntermediateStops(
+      'Nuevo viaje iniciado · paradas anteriores borradas',
+      true
+    );
+    liveTrip.startTrip();
+    if (clearedCount > 0 && navigator.geolocation) {
+      showToast(
+        clearedCount === 1
+          ? 'Nuevo viaje iniciado · Se borró 1 parada anterior'
+          : `Nuevo viaje iniciado · Se borraron ${clearedCount} paradas anteriores`
+      );
+    }
+  }, [liveTrip, planner, showToast]);
+
+  const handleNewTrip = useCallback(() => {
+    planner.handleResetAll();
+    if (liveTrip.trip.status === 'finished') {
+      liveTrip.resetTrip();
+    }
+  }, [liveTrip, planner]);
+
+  const handleStopDragStart = useCallback((index: number) => {
+    setDraggingStopIndex(index);
+    setDragOverTarget(null);
+  }, []);
+
+  const handleStopDragOver = useCallback((index: number, position: 'above' | 'below') => {
+    setDragOverTarget((prev) =>
+      prev && prev.index === index && prev.position === position ? prev : { index, position }
+    );
+  }, []);
+
+  const handleStopDrop = useCallback(
+    (targetIndex: number, position: 'above' | 'below') => {
+      if (draggingStopIndex !== null && draggingStopIndex !== targetIndex) {
+        let destIndex = position === 'above' ? targetIndex : targetIndex + 1;
+        if (draggingStopIndex < destIndex) {
+          destIndex -= 1;
+        }
+        planner.handleMoveWaypoint(draggingStopIndex, destIndex);
+      }
+      setDraggingStopIndex(null);
+      setDragOverTarget(null);
+    },
+    [draggingStopIndex, planner]
+  );
+
+  const handleStopDragEnd = useCallback(() => {
+    setDraggingStopIndex(null);
+    setDragOverTarget(null);
   }, []);
 
   const handleLoadExampleAndShowPlan = useCallback(() => {
@@ -96,6 +181,30 @@ export const App: React.FC = () => {
     return dest.lat !== null && dest.lng !== null ? { lat: dest.lat, lng: dest.lng } : null;
   }, [planner.validWaypoints]);
 
+  const stopLegMetaById = useMemo<Map<string, StopLegMeta>>(() => {
+    const map = new Map<string, StopLegMeta>();
+    if (!activeRoute || planner.validWaypoints.length < 2) return map;
+
+    let elapsedSeconds = 0;
+    for (let i = 1; i < planner.validWaypoints.length; i++) {
+      const leg = activeRoute.legs[i - 1];
+      if (!leg) break;
+      elapsedSeconds += leg.duration;
+      const wp = planner.validWaypoints[i];
+      const eta = calculateEta(planner.departureTime, elapsedSeconds);
+      map.set(wp.id, {
+        distanceMeters: leg.distance,
+        durationSeconds: leg.duration,
+        etaText: eta.timeText,
+        dayOffset: eta.dayOffset,
+      });
+      if (i < planner.validWaypoints.length - 1 && wp.dwellMinutes > 0) {
+        elapsedSeconds += wp.dwellMinutes * 60;
+      }
+    }
+    return map;
+  }, [activeRoute, planner.validWaypoints, planner.departureTime]);
+
   const routePois = useRoutePois(activeRoute, destinationCoords);
   const traffic = useTrafficMonitor(activeRoute, showToast);
   const effectiveUserLocation = liveTrip.trip.currentPosition ?? planner.userLocation;
@@ -138,6 +247,7 @@ export const App: React.FC = () => {
         onSelectRoute={planner.setSelectedRouteIndex}
         onMapClick={planner.handleMapClick}
         onMarkerDragEnd={planner.handleMarkerDragEnd}
+        onRemoveStop={planner.handleRemoveStop}
         onCenterChange={handleCenterChange}
         pickingWaypointLabel={planner.pickingWaypointLabel}
         onCancelPicking={planner.handleCancelPicking}
@@ -194,7 +304,7 @@ export const App: React.FC = () => {
             activeRoute={activeRoute}
             onPause={liveTrip.pauseTrip}
             onResume={liveTrip.resumeTrip}
-            onFinish={liveTrip.finishTrip}
+            onFinish={handleFinishLiveTrip}
           />
         </>
       )}
@@ -264,18 +374,92 @@ export const App: React.FC = () => {
               <LiveTripPanel
                 trip={liveTrip.trip}
                 plannedDistanceMeters={activeRoute?.distance}
+                intermediateStopsCount={planner.intermediateStopsCount}
                 vehicleStats={vehicle.stats}
                 followUser={liveTrip.followUser}
                 onToggleFollow={handleToggleFollow}
-                onStart={liveTrip.startTrip}
+                onStart={handleStartLiveTrip}
+                onStartNewTrip={handleStartAnotherLiveTrip}
                 onPause={liveTrip.pauseTrip}
                 onResume={liveTrip.resumeTrip}
-                onFinish={liveTrip.finishTrip}
+                onFinish={handleFinishLiveTrip}
                 onReset={liveTrip.resetTrip}
                 onLogRefuelFromTrip={handleLogRefuelFromTrip}
               />
 
-              <section className="stops-card">
+              <section className="stops-card" aria-label="Itinerario y paradas del viaje">
+                <div className="stops-card-header">
+                  <div className="stops-card-summary">
+                    <span className="stops-card-title">Itinerario</span>
+                    {planner.intermediateStopsCount > 0 ? (
+                      <span className="stops-count-pill">
+                        {planner.intermediateStopsCount}{' '}
+                        {planner.intermediateStopsCount === 1 ? 'parada' : 'paradas'}
+                        {planner.totalDwellMinutes > 0
+                          ? ` · ${formatDuration(planner.totalDwellMinutes * 60)}`
+                          : ''}
+                      </span>
+                    ) : (
+                      <span className="stops-count-pill muted">Directo</span>
+                    )}
+                  </div>
+
+                  <div className="stops-card-actions">
+                    {planner.intermediateStopsCount > 0 && (
+                      <button
+                        type="button"
+                        className="stops-header-btn"
+                        onClick={() => planner.handleClearIntermediateStops()}
+                        title="Eliminar solo las paradas intermedias"
+                      >
+                        <Eraser size={12} />
+                        <span>Limpiar paradas</span>
+                      </button>
+                    )}
+
+                    {(planner.hasAnyRouteContent || liveTrip.trip.status === 'finished') && (
+                      <button
+                        type="button"
+                        className="stops-header-btn new-trip"
+                        onClick={handleNewTrip}
+                        title="Empezar un viaje nuevo desde cero (borra origen, destino y paradas)"
+                      >
+                        <RotateCcw size={12} />
+                        <span>Nuevo viaje</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {planner.clearedStopsSnapshot && (
+                  <div className="stops-cleared-banner" role="status">
+                    <span className="stops-cleared-text">
+                      {planner.clearedStopsSnapshot.stops.length === 1
+                        ? 'Se borró 1 parada del viaje anterior'
+                        : `Se borraron ${planner.clearedStopsSnapshot.stops.length} paradas del viaje anterior`}
+                    </span>
+                    <div className="stops-cleared-actions">
+                      <button
+                        type="button"
+                        className="stops-restore-btn"
+                        onClick={planner.handleRestoreClearedStops}
+                      >
+                        <Undo2 size={12} />
+                        <span>Restaurar</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="stops-dismiss-btn"
+                        onClick={planner.handleDismissClearedStops}
+                        aria-label="Cerrar aviso"
+                        title="Cerrar"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="stops-list">
                   {planner.waypoints.map((wp, idx) => (
                     <StopInput
@@ -285,6 +469,21 @@ export const App: React.FC = () => {
                       total={planner.waypoints.length}
                       mapCenterRef={mapCenterRef}
                       isPicking={planner.pickingWaypointId === wp.id}
+                      shouldAutoFocus={planner.lastAddedStopId === wp.id}
+                      onAutoFocusHandled={planner.handleAutoFocusHandled}
+                      legMeta={stopLegMetaById.get(wp.id)}
+                      isDragging={draggingStopIndex === idx}
+                      dropPosition={
+                        dragOverTarget &&
+                        dragOverTarget.index === idx &&
+                        draggingStopIndex !== idx
+                          ? dragOverTarget.position
+                          : null
+                      }
+                      onDragStart={handleStopDragStart}
+                      onDragOverRow={handleStopDragOver}
+                      onDropRow={handleStopDrop}
+                      onDragEnd={handleStopDragEnd}
                       onSelectPlace={planner.handleSelectPlace}
                       onClear={planner.handleClearWaypoint}
                       onRemove={planner.handleRemoveStop}
@@ -333,16 +532,6 @@ export const App: React.FC = () => {
                     >
                       <ArrowUpDown size={13} />
                       <span>Invertir</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="tool-chip"
-                      onClick={planner.handleResetAll}
-                      title="Limpiar ruta"
-                      aria-label="Limpiar ruta"
-                    >
-                      <RotateCcw size={13} />
                     </button>
                   </div>
                 </div>

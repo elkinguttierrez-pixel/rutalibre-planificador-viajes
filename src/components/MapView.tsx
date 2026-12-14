@@ -44,6 +44,7 @@ interface MapViewProps {
   onSelectRoute: (index: number) => void;
   onMapClick: (lat: number, lng: number) => void;
   onMarkerDragEnd: (waypointId: string, lat: number, lng: number) => void;
+  onRemoveStop?: (waypointId: string) => void;
   onCenterChange: (center: LatLng) => void;
   pickingWaypointLabel: string | null;
   onCancelPicking: () => void;
@@ -170,6 +171,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     onSelectRoute,
     onMapClick,
     onMarkerDragEnd,
+    onRemoveStop,
     onCenterChange,
     pickingWaypointLabel,
     onCancelPicking,
@@ -231,6 +233,8 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     onCenterChangeRef.current = onCenterChange;
     const onMarkerDragEndRef = useRef(onMarkerDragEnd);
     onMarkerDragEndRef.current = onMarkerDragEnd;
+    const onRemoveStopRef = useRef(onRemoveStop);
+    onRemoveStopRef.current = onRemoveStop;
     const onSelectRouteRef = useRef(onSelectRoute);
     onSelectRouteRef.current = onSelectRoute;
     const onUserDragMapRef = useRef(onUserDragMap);
@@ -509,15 +513,43 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           ? 'Origen'
           : isDestination
             ? 'Destino'
-            : `Parada ${idx}`;
+            : w.dwellMinutes > 0
+              ? `Parada ${idx} · ${formatDuration(w.dwellMinutes * 60)}`
+              : `Parada ${idx}`;
 
-        marker.bindPopup(
-          `<div class="rl-popup">
-            <div class="rl-popup-role">${escapeHtml(roleTitle)}</div>
-            <div class="rl-popup-title">${escapeHtml(w.shortName || w.label)}</div>
-            <div class="rl-popup-hint">Arrastra el marcador para ajustar el punto</div>
-          </div>`
-        );
+        const popupEl = document.createElement('div');
+        popupEl.className = 'rl-popup';
+
+        const roleEl = document.createElement('div');
+        roleEl.className = 'rl-popup-role';
+        roleEl.textContent = roleTitle;
+        popupEl.appendChild(roleEl);
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'rl-popup-title';
+        titleEl.textContent = w.shortName || w.label;
+        popupEl.appendChild(titleEl);
+
+        const hintEl = document.createElement('div');
+        hintEl.className = 'rl-popup-hint';
+        hintEl.textContent = 'Arrastra el marcador para ajustar el punto';
+        popupEl.appendChild(hintEl);
+
+        if (role === 'stop' && onRemoveStopRef.current) {
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'rl-popup-remove-btn';
+          removeBtn.textContent = 'Quitar parada';
+          removeBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            marker.closePopup();
+            onRemoveStopRef.current?.(w.id);
+          });
+          popupEl.appendChild(removeBtn);
+        }
+
+        marker.bindPopup(popupEl);
 
         marker.on('dragend', () => {
           const pos = marker.getLatLng();
