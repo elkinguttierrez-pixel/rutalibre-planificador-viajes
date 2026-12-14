@@ -1,0 +1,18 @@
+{
+  "name": "RutaLibre — Planificador de Viajes en Carro",
+  "short_name": "RutaLibre",
+  "description": "Planifica tus viajes en carro con múltiples paradas, rutas en OpenStreetMap, tiempos estimados e indicaciones paso a paso.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0d9488",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
