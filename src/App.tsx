@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpDown,
@@ -22,6 +22,7 @@ import { StopInput } from './components/StopInput';
 import { WelcomeCard } from './components/WelcomeCard';
 import { DEFAULT_MAP_CENTER } from './config/constants';
 import { useLiveTrip } from './hooks/useLiveTrip';
+import { useRoutePois } from './hooks/useRoutePois';
 import { useToast } from './hooks/useToast';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { useVehicle } from './hooks/useVehicle';
@@ -84,6 +85,13 @@ export const App: React.FC = () => {
   }, [liveTrip]);
 
   const activeRoute = planner.routes[planner.selectedRouteIndex] ?? planner.routes[0];
+  const destinationCoords = useMemo<LatLng | null>(() => {
+    if (planner.validWaypoints.length < 2) return null;
+    const dest = planner.validWaypoints[planner.validWaypoints.length - 1];
+    return dest.lat !== null && dest.lng !== null ? { lat: dest.lat, lng: dest.lng } : null;
+  }, [planner.validWaypoints]);
+
+  const routePois = useRoutePois(activeRoute, destinationCoords);
   const effectiveUserLocation = liveTrip.trip.currentPosition ?? planner.userLocation;
   const shouldFollowLive =
     liveTrip.trip.status === 'running' && liveTrip.followUser;
@@ -110,6 +118,15 @@ export const App: React.FC = () => {
         liveTrack={liveTrip.trip.track}
         followUser={shouldFollowLive}
         onUserDragMap={handleUserDragMap}
+        pois={routePois.mapPois}
+        focusedPoi={routePois.focusedPoi}
+        onClearFocusedPoi={routePois.clearFocusedPoi}
+        showFuel={routePois.showFuel}
+        fuelLoading={routePois.fuelLoading}
+        onToggleFuel={routePois.toggleFuel}
+        showRestaurants={routePois.showRestaurants}
+        restaurantsLoading={routePois.restaurantsLoading}
+        onToggleRestaurants={routePois.toggleRestaurants}
       />
 
       {!sidebarOpen && (
@@ -310,6 +327,21 @@ export const App: React.FC = () => {
                   onShareLink={planner.handleShareLink}
                   vehicleStats={vehicle.stats}
                   onOpenVehicleTab={handleOpenVehicleTab}
+                  parkingPlaces={routePois.parkingPlaces}
+                  nearestParking={routePois.nearestParking}
+                  parkingLoading={routePois.parkingLoading}
+                  showFuel={routePois.showFuel}
+                  fuelPlaces={routePois.fuelPlaces}
+                  fuelLoading={routePois.fuelLoading}
+                  onToggleFuel={routePois.toggleFuel}
+                  showRestaurants={routePois.showRestaurants}
+                  restaurantPlaces={routePois.restaurantPlaces}
+                  restaurantsLoading={routePois.restaurantsLoading}
+                  onToggleRestaurants={routePois.toggleRestaurants}
+                  focusedPoiId={routePois.focusedPoi?.id ?? null}
+                  onFocusPoi={routePois.setFocusedPoi}
+                  onAddPoiAsStop={planner.handleAddPoiAsStop}
+                  onRouteToParking={planner.handleRouteToParking}
                 />
               )}
 

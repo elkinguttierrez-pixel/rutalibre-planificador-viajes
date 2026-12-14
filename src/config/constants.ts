@@ -14,6 +14,7 @@ export const API_ENDPOINTS = {
 export const REQUEST_TIMEOUTS = {
   geocodingMs: 8000,
   routingMs: 14000,
+  poiMs: 12000,
   geolocationMs: 10000,
 } as const;
 

@@ -3,11 +3,13 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   Crosshair,
+  Fuel,
   Layers,
   Maximize2,
   Minus,
   MousePointerClick,
   Plus,
+  Utensils,
   X,
 } from 'lucide-react';
 import {
@@ -16,7 +18,8 @@ import {
   DESKTOP_BREAKPOINT_PX,
   TILE_LAYERS,
 } from '../config/constants';
-import { LatLng, MapStyleId, RouteOption, RouteStep, Waypoint } from '../types';
+import { LatLng, MapStyleId, PoiCategory, PoiPlace, RouteOption, RouteStep, Waypoint } from '../types';
+import { formatDistance } from '../utils/format';
 
 interface MapViewProps {
   waypoints: Waypoint[];
@@ -38,6 +41,15 @@ interface MapViewProps {
   liveTrack: [number, number][];
   followUser: boolean;
   onUserDragMap?: () => void;
+  pois: PoiPlace[];
+  focusedPoi: PoiPlace | null;
+  onClearFocusedPoi: () => void;
+  showFuel: boolean;
+  fuelLoading: boolean;
+  onToggleFuel: () => void;
+  showRestaurants: boolean;
+  restaurantsLoading: boolean;
+  onToggleRestaurants: () => void;
 }
 
 const TILE_LAYER_IDS = Object.keys(TILE_LAYERS) as MapStyleId[];
@@ -77,6 +89,24 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function createPoiIcon(category: PoiCategory): L.DivIcon {
+  const glyph =
+    category === 'parking'
+      ? 'P'
+      : category === 'fuel'
+        ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22h12"/><path d="M4 9h10"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5"/></svg>'
+        : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>';
+
+  const size = category === 'parking' ? 30 : 28;
+  return L.divIcon({
+    className: 'rl-poi-wrapper',
+    html: `<div class="rl-poi-pin ${category}">${glyph}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -size / 2],
+  });
+}
+
 export const MapView: React.FC<MapViewProps> = React.memo(
   ({
     waypoints,
@@ -98,12 +128,23 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     liveTrack,
     followUser,
     onUserDragMap,
+    pois,
+    focusedPoi,
+    onClearFocusedPoi,
+    showFuel,
+    fuelLoading,
+    onToggleFuel,
+    showRestaurants,
+    restaurantsLoading,
+    onToggleRestaurants,
   }) => {
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<L.Map | null>(null);
     const tileLayerRef = useRef<L.TileLayer | null>(null);
     const routeLayerRef = useRef<L.LayerGroup | null>(null);
     const liveTrackLayerRef = useRef<L.LayerGroup | null>(null);
+    const poiLayerRef = useRef<L.LayerGroup | null>(null);
+    const poiMarkersByIdRef = useRef<Map<string, L.Marker>>(new Map());
     const markerLayerRef = useRef<L.LayerGroup | null>(null);
     const focusLayerRef = useRef<L.LayerGroup | null>(null);
     const userLayerRef = useRef<L.LayerGroup | null>(null);
@@ -134,6 +175,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
 
       routeLayerRef.current = L.layerGroup().addTo(map);
       liveTrackLayerRef.current = L.layerGroup().addTo(map);
+      poiLayerRef.current = L.layerGroup().addTo(map);
       markerLayerRef.current = L.layerGroup().addTo(map);
       focusLayerRef.current = L.layerGroup().addTo(map);
       userLayerRef.current = L.layerGroup().addTo(map);
@@ -381,6 +423,81 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       }).addTo(group);
     }, [liveTrack]);
 
+    // Draw POI markers (nearest parking, fuel stations, restaurants)
+    useEffect(() => {
+      const group = poiLayerRef.current;
+      if (!group) return;
+      group.clearLayers();
+      poiMarkersByIdRef.current.clear();
+
+      pois.forEach((poi) => {
+        const marker = L.marker([poi.lat, poi.lng], {
+          icon: createPoiIcon(poi.category),
+          zIndexOffset: poi.category === 'parking' ? 350 : 200,
+        });
+
+        const roleLabel =
+          poi.category === 'parking'
+            ? 'Parqueadero más cercano'
+            : poi.category === 'fuel'
+              ? 'Estación de servicio'
+              : 'Restaurante en ruta';
+
+        const detailLine =
+          poi.category === 'parking'
+            ? `A ${formatDistance(poi.distanceMeters)} del destino · ${poi.subtitle}`
+            : `${poi.routeKm !== undefined ? `Km ${poi.routeKm} · ` : ''}${poi.subtitle}`;
+
+        marker.bindPopup(
+          `<div class="rl-popup">
+            <div class="rl-popup-role">${escapeHtml(roleLabel)}</div>
+            <div class="rl-popup-title">${escapeHtml(poi.name)}</div>
+            <div class="rl-popup-hint">${escapeHtml(detailLine)}</div>
+          </div>`
+        );
+
+        marker.on('popupclose', () => {
+          onClearFocusedPoi();
+        });
+
+        marker.addTo(group);
+        poiMarkersByIdRef.current.set(poi.id, marker);
+      });
+    }, [pois, onClearFocusedPoi]);
+
+    // Fly to focused POI and open its popup
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !focusedPoi) return;
+
+      const targetZoom = Math.max(map.getZoom(), 15);
+      const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT_PX;
+      if (isDesktop && sidebarOpen) {
+        const point = map.project([focusedPoi.lat, focusedPoi.lng], targetZoom);
+        const offsetCenter = map.unproject(L.point(point.x - 210, point.y), targetZoom);
+        map.flyTo(offsetCenter, targetZoom, { duration: 0.65 });
+      } else {
+        map.flyTo([focusedPoi.lat, focusedPoi.lng], targetZoom, { duration: 0.65 });
+      }
+
+      const existingMarker = poiMarkersByIdRef.current.get(focusedPoi.id);
+      if (existingMarker) {
+        existingMarker.openPopup();
+      } else {
+        // Fallback popup when focusing an alternative parking lot not currently pinned
+        L.popup()
+          .setLatLng([focusedPoi.lat, focusedPoi.lng])
+          .setContent(
+            `<div class="rl-popup">
+              <div class="rl-popup-role">Parqueadero cercano</div>
+              <div class="rl-popup-title">${escapeHtml(focusedPoi.name)}</div>
+              <div class="rl-popup-hint">A ${escapeHtml(formatDistance(focusedPoi.distanceMeters))} del destino · ${escapeHtml(focusedPoi.subtitle)}</div>
+            </div>`
+          )
+          .openOn(map);
+      }
+    }, [focusedPoi, sidebarOpen]);
+
     // Show user GPS dot & optionally follow live position
     useEffect(() => {
       const group = userLayerRef.current;
@@ -523,6 +640,36 @@ export const MapView: React.FC<MapViewProps> = React.memo(
             >
               <Maximize2 size={17} />
             </button>
+          )}
+
+          {routes.length > 0 && (
+            <>
+              <button
+                type="button"
+                className={`map-ctrl-btn poi-fuel ${showFuel ? 'active' : ''} ${
+                  fuelLoading ? 'spinning' : ''
+                }`}
+                onClick={onToggleFuel}
+                title="Buscar estaciones de servicio en ruta"
+                aria-label="Buscar estaciones de servicio en ruta"
+                aria-pressed={showFuel}
+              >
+                <Fuel size={17} />
+              </button>
+
+              <button
+                type="button"
+                className={`map-ctrl-btn poi-restaurant ${showRestaurants ? 'active' : ''} ${
+                  restaurantsLoading ? 'spinning' : ''
+                }`}
+                onClick={onToggleRestaurants}
+                title="Buscar restaurantes en ruta"
+                aria-label="Buscar restaurantes en ruta"
+                aria-pressed={showRestaurants}
+              >
+                <Utensils size={17} />
+              </button>
+            </>
           )}
         </div>
       </div>

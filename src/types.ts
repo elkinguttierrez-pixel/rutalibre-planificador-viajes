@@ -128,3 +128,18 @@ export interface VehicleAutonomyStats {
   totalTrackedKm: number;
   totalTrackedGallons: number;
 }
+
+export type PoiCategory = 'parking' | 'fuel' | 'restaurant';
+
+export interface PoiPlace {
+  id: string;
+  category: PoiCategory;
+  name: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+  /** Distance from destination (for parking) or perpendicular distance from route (in meters) */
+  distanceMeters: number;
+  /** Approximate km along the planned route from origin (for en-route POIs) */
+  routeKm?: number;
+}

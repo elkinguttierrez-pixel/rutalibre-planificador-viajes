@@ -6,7 +6,7 @@ import {
 } from '../config/constants';
 import { reverseGeocode } from '../services/geocoding';
 import { calculateRoute, optimizeIntermediateWaypoints } from '../services/routing';
-import { LatLng, RouteOption, RouteStep, SavedTrip, SearchResult, Waypoint } from '../types';
+import { LatLng, PoiPlace, RouteOption, RouteStep, SavedTrip, SearchResult, Waypoint } from '../types';
 import { decodeWaypointsFromUrl, encodeWaypointsToUrl } from '../utils/export';
 import { createId, getCurrentTimeInput } from '../utils/format';
 import {
@@ -378,6 +378,48 @@ export function useTripPlanner(showToast: (message: string) => void) {
     setFocusedStep(null);
   }, []);
 
+  const handleAddPoiAsStop = useCallback(
+    (poi: PoiPlace) => {
+      const dwellMinutes =
+        poi.category === 'restaurant' ? 45 : poi.category === 'fuel' ? 15 : 0;
+      const newStop: Waypoint = {
+        id: createId('wp'),
+        shortName: poi.name,
+        label: poi.subtitle ? `${poi.name} (${poi.subtitle})` : poi.name,
+        lat: poi.lat,
+        lng: poi.lng,
+        dwellMinutes,
+      };
+      setWaypoints((prev) => {
+        const copy = [...prev];
+        copy.splice(Math.max(1, copy.length - 1), 0, newStop);
+        return copy;
+      });
+      showToast(`Parada agregada: ${poi.name}`);
+    },
+    [showToast]
+  );
+
+  const handleRouteToParking = useCallback(
+    (poi: PoiPlace) => {
+      setWaypoints((prev) => {
+        if (prev.length === 0) return prev;
+        const copy = [...prev];
+        const lastIdx = copy.length - 1;
+        copy[lastIdx] = {
+          ...copy[lastIdx],
+          shortName: poi.name,
+          label: `${poi.name} (${poi.subtitle})`,
+          lat: poi.lat,
+          lng: poi.lng,
+        };
+        return copy;
+      });
+      showToast(`Destino actualizado al parqueadero: ${poi.name}`);
+    },
+    [showToast]
+  );
+
   const pickingWaypointLabel = useMemo(() => {
     if (!pickingWaypointId) return null;
     const idx = waypoints.findIndex((w) => w.id === pickingWaypointId);
@@ -434,5 +476,7 @@ export function useTripPlanner(showToast: (message: string) => void) {
     handleSaveTrip,
     handleLoadTrip,
     handleDeleteTrip,
+    handleAddPoiAsStop,
+    handleRouteToParking,
   };
 }

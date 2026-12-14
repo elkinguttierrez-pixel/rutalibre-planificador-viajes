@@ -16,10 +16,11 @@ import {
   Route as RouteIcon,
   Share2,
 } from 'lucide-react';
-import { RouteOption, RouteStep, VehicleAutonomyStats, Waypoint } from '../types';
+import { PoiPlace, RouteOption, RouteStep, VehicleAutonomyStats, Waypoint } from '../types';
 import { buildGoogleMapsUrl, buildWazeUrl, downloadGpx } from '../utils/export';
 import { calculateEta, formatDistance, formatDuration } from '../utils/format';
 import { formatDecimal, formatWholeKm } from '../utils/fuel';
+import { RoutePoisSection } from './RoutePoisSection';
 
 interface RouteDetailsProps {
   waypoints: Waypoint[];
@@ -33,6 +34,21 @@ interface RouteDetailsProps {
   onShareLink: () => void;
   vehicleStats: VehicleAutonomyStats;
   onOpenVehicleTab: () => void;
+  parkingPlaces: PoiPlace[];
+  nearestParking: PoiPlace | null;
+  parkingLoading: boolean;
+  showFuel: boolean;
+  fuelPlaces: PoiPlace[];
+  fuelLoading: boolean;
+  onToggleFuel: () => void;
+  showRestaurants: boolean;
+  restaurantPlaces: PoiPlace[];
+  restaurantsLoading: boolean;
+  onToggleRestaurants: () => void;
+  focusedPoiId: string | null;
+  onFocusPoi: (poi: PoiPlace) => void;
+  onAddPoiAsStop: (poi: PoiPlace) => void;
+  onRouteToParking: (poi: PoiPlace) => void;
 }
 
 function ManeuverIcon({ type, modifier }: { type: string; modifier?: string }) {
@@ -57,6 +73,21 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
     onShareLink,
     vehicleStats,
     onOpenVehicleTab,
+    parkingPlaces,
+    nearestParking,
+    parkingLoading,
+    showFuel,
+    fuelPlaces,
+    fuelLoading,
+    onToggleFuel,
+    showRestaurants,
+    restaurantPlaces,
+    restaurantsLoading,
+    onToggleRestaurants,
+    focusedPoiId,
+    onFocusPoi,
+    onAddPoiAsStop,
+    onRouteToParking,
   }) => {
     const [directionsOpen, setDirectionsOpen] = useState(false);
 
@@ -190,6 +221,25 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
             </div>
           </div>
         )}
+
+        {/* Nearest destination parking + en-route fuel & restaurant search */}
+        <RoutePoisSection
+          parkingPlaces={parkingPlaces}
+          nearestParking={nearestParking}
+          parkingLoading={parkingLoading}
+          showFuel={showFuel}
+          fuelPlaces={fuelPlaces}
+          fuelLoading={fuelLoading}
+          onToggleFuel={onToggleFuel}
+          showRestaurants={showRestaurants}
+          restaurantPlaces={restaurantPlaces}
+          restaurantsLoading={restaurantsLoading}
+          onToggleRestaurants={onToggleRestaurants}
+          focusedPoiId={focusedPoiId}
+          onFocusPoi={onFocusPoi}
+          onAddPoiAsStop={onAddPoiAsStop}
+          onRouteToParking={onRouteToParking}
+        />
 
         {routes.length > 1 && (
           <div className="alternatives-section">
