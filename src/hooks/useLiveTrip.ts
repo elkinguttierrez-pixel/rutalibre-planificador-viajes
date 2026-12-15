@@ -318,6 +318,27 @@ export function useLiveTrip(showToast: (message: string) => void) {
     setTrip(INITIAL_TRIP);
   }, [stopWatch]);
 
+  const restartTripFromPosition = useCallback((pos: LatLng) => {
+    const now = Date.now();
+    accumulatedMsRef.current = 0;
+    segmentStartMsRef.current = now;
+    lastFixRef.current = { point: pos, timestamp: now };
+    lastSpeedUpdateMsRef.current = now;
+    setFollowUser(true);
+
+    setTrip((prev) => ({
+      ...prev,
+      status: statusRef.current === 'running' ? 'running' : prev.status,
+      elapsedSeconds: 0,
+      distanceMeters: 0,
+      avgSpeedKmh: 0,
+      maxSpeedKmh: prev.speedKmh,
+      currentPosition: pos,
+      track: [[pos.lat, pos.lng]],
+      error: null,
+    }));
+  }, []);
+
   // Re-acquire screen wake lock when user returns to the tab while driving
   useEffect(() => {
     const handleVisibility = () => {
@@ -347,5 +368,6 @@ export function useLiveTrip(showToast: (message: string) => void) {
     resumeTrip,
     finishTrip,
     resetTrip,
+    restartTripFromPosition,
   };
 }

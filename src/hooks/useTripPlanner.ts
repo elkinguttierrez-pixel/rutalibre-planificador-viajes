@@ -14,6 +14,7 @@ import {
   SavedTrip,
   SearchResult,
   SharedDestination,
+  StageBreakStopInput,
   Waypoint,
 } from '../types';
 import {
@@ -23,6 +24,7 @@ import {
 } from '../utils/export';
 import { createId, getCurrentTimeInput } from '../utils/format';
 import { haversineMeters } from '../utils/geo';
+import { estimateRouteOrderMeters } from '../utils/routeStages';
 import {
   loadDraftWaypoints,
   loadSavedTrips,
@@ -722,6 +724,70 @@ export function useTripPlanner(showToast: (message: string) => void) {
     handleLocateToWaypoint(waypointsRef.current[0]?.id);
   }, [handleLocateToWaypoint]);
 
+  const handleRerouteFromPosition = useCallback(
+    (pos: LatLng): boolean => {
+      const current = waypointsRef.current;
+      if (current.length < 2) return false;
+
+      const destination = current[current.length - 1];
+      if (destination.lat === null || destination.lng === null) {
+        return false;
+      }
+
+      const removed = current.length > 2 ? current.slice(1, -1) : [];
+      const removedIds = new Set(removed.map((w) => w.id));
+      const tempName = `${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}`;
+      const originId = current[0]?.id ?? createId('wp');
+
+      const newOrigin: Waypoint = {
+        id: originId,
+        shortName: tempName,
+        label: tempName,
+        lat: pos.lat,
+        lng: pos.lng,
+        dwellMinutes: 0,
+      };
+
+      setWaypoints([newOrigin, { ...destination }]);
+      setUserLocation(pos);
+      hadEstablishedTripRef.current = true;
+      clearedEndpointsRef.current = {};
+      setTripCompletedFlag(false);
+      setLastAddedStopId(null);
+      setPickingWaypointId((curr) => (curr && removedIds.has(curr) ? null : curr));
+
+      if (removed.some(hasStopContent)) {
+        setClearedStopsSnapshot({
+          stops: removed,
+          reason: 'Nuevo recorrido al destino desde GPS fuera de rumbo',
+        });
+      } else {
+        setClearedStopsSnapshot(null);
+      }
+
+      setFitTrigger((n) => n + 1);
+      const destLabel = destination.shortName || 'tu destino';
+      showToast(`Nuevo recorrido hacia ${destLabel} iniciado desde tu ubicación GPS`);
+
+      void reverseGeocode(pos.lat, pos.lng)
+        .then((place) => {
+          setWaypoints((prev) =>
+            prev.map((w) =>
+              w.id === originId
+                ? { ...w, shortName: place.shortName, label: place.label }
+                : w
+            )
+          );
+        })
+        .catch(() => {
+          // Keep coordinate label on fallback
+        });
+
+      return true;
+    },
+    [showToast]
+  );
+
   const handleShareLink = useCallback(async () => {
     const shareUrl = encodeWaypointsToUrl(waypointsRef.current);
     try {
@@ -826,6 +892,93 @@ export function useTripPlanner(showToast: (message: string) => void) {
       showToast(`Destino actualizado al parqueadero: ${poi.name}`);
     },
     [showToast]
+  );
+
+  const insertStageBreaksInOrder = useCallback(
+    (stopsToAdd: StageBreakStopInput[], geometry?: [number, number][]): number => {
+      if (stopsToAdd.length === 0) return 0;
+
+      const current = waypointsRef.current;
+      if (current.length < 2) return 0;
+
+      const origin = current[0];
+      const destination = current[current.length - 1];
+      const existingIntermediates = current.slice(1, -1);
+
+      const newWaypoints: Waypoint[] = [];
+      for (const item of stopsToAdd) {
+        const duplicate = existingIntermediates.some(
+          (w) =>
+            w.lat !== null &&
+            w.lng !== null &&
+            haversineMeters({ lat: w.lat, lng: w.lng }, { lat: item.lat, lng: item.lng }) <= 3500
+        );
+        if (duplicate) continue;
+        newWaypoints.push({
+          id: createId('wp'),
+          shortName: item.name,
+          label: item.label || item.name,
+          lat: item.lat,
+          lng: item.lng,
+          dwellMinutes: item.dwellMinutes,
+        });
+      }
+
+      if (newWaypoints.length === 0) return 0;
+
+      const combinedIntermediates = [...existingIntermediates, ...newWaypoints];
+
+      if (geometry && geometry.length >= 2) {
+        combinedIntermediates.sort((a, b) => {
+          const distA =
+            a.lat !== null && a.lng !== null
+              ? estimateRouteOrderMeters(geometry, { lat: a.lat, lng: a.lng })
+              : Number.MAX_SAFE_INTEGER;
+          const distB =
+            b.lat !== null && b.lng !== null
+              ? estimateRouteOrderMeters(geometry, { lat: b.lat, lng: b.lng })
+              : Number.MAX_SAFE_INTEGER;
+          return distA - distB;
+        });
+      }
+
+      setWaypoints([origin, ...combinedIntermediates, destination]);
+      clearedEndpointsRef.current = {};
+      setClearedStopsSnapshot(null);
+      setTripCompletedFlag(false);
+      return newWaypoints.length;
+    },
+    []
+  );
+
+  const handleAddStageBreakStop = useCallback(
+    (stop: StageBreakStopInput) => {
+      const activeRoute = routes[selectedRouteIndex] ?? routes[0];
+      const added = insertStageBreaksInOrder([stop], activeRoute?.geometry);
+      if (added > 0) {
+        showToast(`Parada de descanso agregada: ${stop.name}`);
+      } else {
+        showToast('Ya tienes una parada cercana a este punto');
+      }
+    },
+    [insertStageBreaksInOrder, routes, selectedRouteIndex, showToast]
+  );
+
+  const handleApplyStageBreaks = useCallback(
+    (stops: StageBreakStopInput[]) => {
+      const activeRoute = routes[selectedRouteIndex] ?? routes[0];
+      const added = insertStageBreaksInOrder(stops, activeRoute?.geometry);
+      if (added > 0) {
+        showToast(
+          added === 1
+            ? 'Se agregó 1 parada sugerida al itinerario'
+            : `Se agregaron ${added} paradas sugeridas al itinerario`
+        );
+      } else {
+        showToast('Las paradas sugeridas ya están en tu itinerario');
+      }
+    },
+    [insertStageBreaksInOrder, routes, selectedRouteIndex, showToast]
   );
 
   const handleApplySharedDestination = useCallback(
@@ -979,12 +1132,15 @@ export function useTripPlanner(showToast: (message: string) => void) {
     handleMarkerDragEnd,
     handleLocateToWaypoint,
     handleLocateOrigin,
+    handleRerouteFromPosition,
     handleShareLink,
     handleSaveTrip,
     handleLoadTrip,
     handleDeleteTrip,
     handleAddPoiAsStop,
     handleRouteToParking,
+    handleAddStageBreakStop,
+    handleApplyStageBreaks,
     incomingSharedDestination,
     handleApplySharedDestination,
     handleDismissSharedDestination,

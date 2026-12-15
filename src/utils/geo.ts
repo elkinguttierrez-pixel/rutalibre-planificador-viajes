@@ -23,6 +23,52 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
 }
 
 /**
+ * Computes the shortest perpendicular distance in meters from a point to a polyline
+ * represented as `[lat, lng]` vertex pairs.
+ */
+export function distanceToPolylineMeters(
+  point: LatLng,
+  polyline: [number, number][]
+): number {
+  if (polyline.length === 0) return Infinity;
+  if (polyline.length === 1) {
+    return haversineMeters(point, { lat: polyline[0][0], lng: polyline[0][1] });
+  }
+
+  const metersPerDegLat = 111_320;
+  const metersPerDegLng = 111_320 * Math.cos(toRad(point.lat));
+
+  let minSqMeters = Infinity;
+
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const ax = (polyline[i][1] - point.lng) * metersPerDegLng;
+    const ay = (polyline[i][0] - point.lat) * metersPerDegLat;
+    const bx = (polyline[i + 1][1] - point.lng) * metersPerDegLng;
+    const by = (polyline[i + 1][0] - point.lat) * metersPerDegLat;
+
+    const abx = bx - ax;
+    const aby = by - ay;
+    const abLenSq = abx * abx + aby * aby;
+
+    let distSq: number;
+    if (abLenSq <= 1e-6) {
+      distSq = ax * ax + ay * ay;
+    } else {
+      const t = Math.max(0, Math.min(1, -(ax * abx + ay * aby) / abLenSq));
+      const cx = ax + t * abx;
+      const cy = ay + t * aby;
+      distSq = cx * cx + cy * cy;
+    }
+
+    if (distSq < minSqMeters) {
+      minSqMeters = distSq;
+    }
+  }
+
+  return Math.sqrt(minSqMeters);
+}
+
+/**
  * Formats elapsed trip duration as HH:MM:SS.
  */
 export function formatElapsedTime(totalSeconds: number): string {

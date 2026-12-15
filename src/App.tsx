@@ -20,6 +20,7 @@ import {
 import { LiveTripHud } from './components/LiveTripHud';
 import { LiveTripPanel } from './components/LiveTripPanel';
 import { MapView } from './components/MapView';
+import { OffRouteAlertBanner } from './components/OffRouteAlertBanner';
 import { RouteDetails } from './components/RouteDetails';
 import { ShareLocationCard } from './components/ShareLocationCard';
 import { StopInput, StopLegMeta } from './components/StopInput';
@@ -27,7 +28,9 @@ import { TrafficMonitorCard } from './components/TrafficMonitorCard';
 import { WelcomeCard } from './components/WelcomeCard';
 import { DEFAULT_MAP_CENTER } from './config/constants';
 import { useLiveTrip } from './hooks/useLiveTrip';
+import { useOffRouteAlert } from './hooks/useOffRouteAlert';
 import { useRoutePois } from './hooks/useRoutePois';
+import { useRouteStages } from './hooks/useRouteStages';
 import { useToast } from './hooks/useToast';
 import { useTrafficMonitor } from './hooks/useTrafficMonitor';
 import { useTripPlanner } from './hooks/useTripPlanner';
@@ -205,11 +208,45 @@ export const App: React.FC = () => {
     return map;
   }, [activeRoute, planner.validWaypoints, planner.departureTime]);
 
+  const destinationName = useMemo(() => {
+    if (planner.validWaypoints.length < 2) return undefined;
+    return planner.validWaypoints[planner.validWaypoints.length - 1]?.shortName || undefined;
+  }, [planner.validWaypoints]);
+
+  const handleAutoStartNewRouteFromGps = useCallback(
+    (pos: LatLng): boolean => {
+      const started = planner.handleRerouteFromPosition(pos);
+      if (started) {
+        liveTrip.restartTripFromPosition(pos);
+      }
+      return started;
+    },
+    [liveTrip, planner]
+  );
+
   const routePois = useRoutePois(activeRoute, destinationCoords);
+  const routeStages = useRouteStages(activeRoute, planner.validWaypoints);
   const traffic = useTrafficMonitor(activeRoute, showToast);
+  const offRouteMonitor = useOffRouteAlert(
+    liveTrip.trip.status,
+    liveTrip.trip.currentPosition,
+    liveTrip.trip.accuracyMeters,
+    activeRoute,
+    showToast,
+    handleAutoStartNewRouteFromGps
+  );
   const effectiveUserLocation = liveTrip.trip.currentPosition ?? planner.userLocation;
   const shouldFollowLive =
     liveTrip.trip.status === 'running' && liveTrip.followUser;
+
+  const handleRerouteFromCurrentLocation = useCallback(() => {
+    const pos = liveTrip.trip.currentPosition;
+    if (!pos) return;
+    const started = handleAutoStartNewRouteFromGps(pos);
+    if (started) {
+      offRouteMonitor.markManualNewRouteStarted();
+    }
+  }, [handleAutoStartNewRouteFromGps, liveTrip.trip.currentPosition, offRouteMonitor]);
 
   const handleOpenTrafficSettings = useCallback(() => {
     setSidebarOpen(true);
@@ -259,6 +296,7 @@ export const App: React.FC = () => {
         onShareMyLocation={handleOpenShareLocation}
         locating={planner.locating}
         userLocation={effectiveUserLocation}
+        isOffRouteAlert={offRouteMonitor.offRoute.isAlertActive}
         liveTrack={liveTrip.trip.track}
         followUser={shouldFollowLive}
         onUserDragMap={handleUserDragMap}
@@ -284,6 +322,21 @@ export const App: React.FC = () => {
         trafficLoading={traffic.loading}
         onToggleTrafficLayer={traffic.toggleTrafficLayer}
         onOpenTrafficSettings={handleOpenTrafficSettings}
+        routeStages={routeStages.plan?.stages ?? []}
+        showStagesOnMap={routeStages.showStagesOnMap}
+        focusedStageIndex={routeStages.focusedStageIndex}
+        stageBreakMinutes={routeStages.breakMinutes}
+        onToggleFocusStage={routeStages.toggleFocusStage}
+        onAddStageBreakStop={planner.handleAddStageBreakStop}
+      />
+
+      <OffRouteAlertBanner
+        offRoute={offRouteMonitor.offRoute}
+        destinationName={destinationName}
+        sidebarOpen={sidebarOpen}
+        onRerouteFromCurrentLocation={handleRerouteFromCurrentLocation}
+        onToggleMute={offRouteMonitor.toggleMute}
+        onDismiss={offRouteMonitor.dismissBanner}
       />
 
       {!sidebarOpen && (
@@ -301,6 +354,7 @@ export const App: React.FC = () => {
 
           <LiveTripHud
             trip={liveTrip.trip}
+            offRoute={offRouteMonitor.offRoute}
             activeRoute={activeRoute}
             onPause={liveTrip.pauseTrip}
             onResume={liveTrip.resumeTrip}
@@ -373,6 +427,8 @@ export const App: React.FC = () => {
             <>
               <LiveTripPanel
                 trip={liveTrip.trip}
+                offRoute={offRouteMonitor.offRoute}
+                destinationName={destinationName}
                 plannedDistanceMeters={activeRoute?.distance}
                 intermediateStopsCount={planner.intermediateStopsCount}
                 vehicleStats={vehicle.stats}
@@ -385,6 +441,9 @@ export const App: React.FC = () => {
                 onFinish={handleFinishLiveTrip}
                 onReset={liveTrip.resetTrip}
                 onLogRefuelFromTrip={handleLogRefuelFromTrip}
+                onRerouteFromCurrentLocation={handleRerouteFromCurrentLocation}
+                onToggleOffRouteMute={offRouteMonitor.toggleMute}
+                onToggleAutoReroute={offRouteMonitor.toggleAutoReroute}
               />
 
               <section className="stops-card" aria-label="Itinerario y paradas del viaje">
@@ -616,6 +675,17 @@ export const App: React.FC = () => {
                   onAddPoiAsStop={planner.handleAddPoiAsStop}
                   onRouteToParking={planner.handleRouteToParking}
                   trafficDelaySeconds={traffic.summary.totalDelaySeconds}
+                  stagePlan={routeStages.plan}
+                  stageTargetHours={routeStages.targetHours}
+                  onChangeStageTargetHours={routeStages.setTargetHours}
+                  stageBreakMinutes={routeStages.breakMinutes}
+                  onChangeStageBreakMinutes={routeStages.setBreakMinutes}
+                  showStagesOnMap={routeStages.showStagesOnMap}
+                  onToggleShowStagesOnMap={routeStages.toggleShowStagesOnMap}
+                  focusedStageIndex={routeStages.focusedStageIndex}
+                  onToggleFocusStage={routeStages.toggleFocusStage}
+                  onAddStageBreakStop={planner.handleAddStageBreakStop}
+                  onApplyStageBreaks={planner.handleApplyStageBreaks}
                 />
               )}
 

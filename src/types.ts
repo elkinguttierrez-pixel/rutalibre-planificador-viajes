@@ -96,6 +96,27 @@ export interface LiveTripSnapshot {
   error: string | null;
 }
 
+export interface OffRouteState {
+  /** True while GPS is currently outside the planned route corridor */
+  isOffRoute: boolean;
+  /** True once GPS has stayed continuously off-route for more than 1 minute (60s) */
+  isAlertActive: boolean;
+  /** Continuous seconds spent outside the route */
+  offRouteSeconds: number;
+  /** Shortest distance in meters from current GPS position to the planned route */
+  distanceFromRouteMeters: number | null;
+  /** True when automatic new route to destination is enabled after >1 min off-route */
+  autoRerouteEnabled: boolean;
+  /** Timestamp (ms) when an automatic new route was triggered from off-route GPS */
+  lastAutoRerouteAt: number | null;
+  /** Distance from old route (m) at the moment the automatic new route started */
+  lastAutoRerouteDistanceMeters: number | null;
+  /** True when user muted sound for the current off-route episode */
+  muted: boolean;
+  /** True when user dismissed the floating map banner for the current episode */
+  dismissed: boolean;
+}
+
 export interface RefuelEntry {
   id: string;
   date: string;
@@ -224,4 +245,46 @@ export interface TrafficSummary {
   flowSamples: TrafficFlowSample[];
   routeSegments: TrafficRouteSegment[];
   lastUpdated: Date | null;
+}
+
+export type StageTargetHours = 2 | 2.5 | 3;
+
+export interface TimedRouteStage {
+  id: string;
+  index: number;
+  color: string;
+  durationSeconds: number;
+  distanceMeters: number;
+  startDistanceMeters: number;
+  endDistanceMeters: number;
+  cumulativeDrivingSeconds: number;
+  startLocation: LatLng;
+  endLocation: LatLng;
+  startLabel: string;
+  endLabel: string;
+  coordinates: [number, number][];
+  hasSuggestedBreakAfter: boolean;
+  suggestedBreakLocation?: LatLng;
+  suggestedBreakName?: string;
+  suggestedBreakLabel?: string;
+  suggestedBreakRoad?: string;
+  withinTargetRange: boolean;
+}
+
+export interface RouteStagePlan {
+  stages: TimedRouteStage[];
+  targetHours: StageTargetHours;
+  breakMinutes: number;
+  totalDrivingSeconds: number;
+  totalDistanceMeters: number;
+  isSingleShortRoute: boolean;
+  note: string | null;
+}
+
+export interface StageBreakStopInput {
+  lat: number;
+  lng: number;
+  name: string;
+  label: string;
+  dwellMinutes: number;
 }

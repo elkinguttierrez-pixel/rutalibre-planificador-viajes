@@ -29,6 +29,8 @@ import {
   PoiPlace,
   RouteOption,
   RouteStep,
+  StageBreakStopInput,
+  TimedRouteStage,
   TrafficIncident,
   TrafficMode,
   TrafficRouteSegment,
@@ -56,6 +58,7 @@ interface MapViewProps {
   onShareMyLocation: () => void;
   locating: boolean;
   userLocation: LatLng | null;
+  isOffRouteAlert?: boolean;
   liveTrack: [number, number][];
   followUser: boolean;
   onUserDragMap?: () => void;
@@ -81,6 +84,12 @@ interface MapViewProps {
   trafficLoading: boolean;
   onToggleTrafficLayer: () => void;
   onOpenTrafficSettings: () => void;
+  routeStages: TimedRouteStage[];
+  showStagesOnMap: boolean;
+  focusedStageIndex: number | null;
+  stageBreakMinutes: number;
+  onToggleFocusStage: (index: number) => void;
+  onAddStageBreakStop: (stop: StageBreakStopInput) => void;
 }
 
 const TILE_LAYER_IDS = Object.keys(TILE_LAYERS) as MapStyleId[];
@@ -163,6 +172,16 @@ function createTrafficIncidentIcon(incident: TrafficIncident): L.DivIcon {
   });
 }
 
+function createStageBreakIcon(stageNumber: number, color: string): L.DivIcon {
+  return L.divIcon({
+    className: 'rl-stage-break-wrapper',
+    html: `<div class="rl-stage-break-pin" style="--stage-pin-color:${color}"><span class="rl-stage-break-dot"></span><span>T${stageNumber}</span></div>`,
+    iconSize: [44, 26],
+    iconAnchor: [22, 13],
+    popupAnchor: [0, -15],
+  });
+}
+
 export const MapView: React.FC<MapViewProps> = React.memo(
   ({
     waypoints,
@@ -183,6 +202,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     onShareMyLocation,
     locating,
     userLocation,
+    isOffRouteAlert = false,
     liveTrack,
     followUser,
     onUserDragMap,
@@ -208,12 +228,19 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     trafficLoading,
     onToggleTrafficLayer,
     onOpenTrafficSettings,
+    routeStages,
+    showStagesOnMap,
+    focusedStageIndex,
+    stageBreakMinutes,
+    onToggleFocusStage,
+    onAddStageBreakStop,
   }) => {
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<L.Map | null>(null);
     const tileLayerRef = useRef<L.TileLayer | null>(null);
     const trafficTileLayerRef = useRef<L.TileLayer | null>(null);
     const routeLayerRef = useRef<L.LayerGroup | null>(null);
+    const stageBreakLayerRef = useRef<L.LayerGroup | null>(null);
     const trafficSegmentLayerRef = useRef<L.LayerGroup | null>(null);
     const trafficIncidentLayerRef = useRef<L.LayerGroup | null>(null);
     const trafficMarkersByIdRef = useRef<Map<string, L.Marker>>(new Map());
@@ -239,6 +266,10 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     onSelectRouteRef.current = onSelectRoute;
     const onUserDragMapRef = useRef(onUserDragMap);
     onUserDragMapRef.current = onUserDragMap;
+    const onToggleFocusStageRef = useRef(onToggleFocusStage);
+    onToggleFocusStageRef.current = onToggleFocusStage;
+    const onAddStageBreakStopRef = useRef(onAddStageBreakStop);
+    onAddStageBreakStopRef.current = onAddStageBreakStop;
 
     // Initialize Leaflet map once
     useEffect(() => {
@@ -259,6 +290,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       trafficSegmentLayerRef.current = L.layerGroup().addTo(map);
       liveTrackLayerRef.current = L.layerGroup().addTo(map);
       poiLayerRef.current = L.layerGroup().addTo(map);
+      stageBreakLayerRef.current = L.layerGroup().addTo(map);
       trafficIncidentLayerRef.current = L.layerGroup().addTo(map);
       markerLayerRef.current = L.layerGroup().addTo(map);
       focusLayerRef.current = L.layerGroup().addTo(map);
@@ -346,16 +378,51 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       if (activeRoute) {
         const showingEstimatedTraffic =
           trafficLayerEnabled && !tomtomTileUrl && trafficRouteSegments.length > 0;
+        const hasMultiStages = showStagesOnMap && routeStages.length > 1;
 
         L.polyline(activeRoute.geometry, {
           color: mapStyle === 'dark' ? '#0f172a' : '#ffffff',
-          weight: showingEstimatedTraffic ? 11 : 10,
-          opacity: 0.92,
+          weight: showingEstimatedTraffic ? (hasMultiStages ? 13 : 11) : 10,
+          opacity: 0.94,
           lineCap: 'round',
           lineJoin: 'round',
         }).addTo(group);
 
-        if (!showingEstimatedTraffic) {
+        if (hasMultiStages) {
+          routeStages.forEach((stage) => {
+            if (stage.coordinates.length < 2) return;
+            const isFocused = focusedStageIndex === stage.index;
+            const hasOtherFocused =
+              focusedStageIndex !== null && focusedStageIndex !== stage.index;
+            const baseOpacity = trafficLayerEnabled && tomtomTileUrl ? 0.56 : 0.98;
+
+            const stageLine = L.polyline(stage.coordinates, {
+              color: stage.color,
+              weight: showingEstimatedTraffic
+                ? isFocused
+                  ? 12
+                  : 10
+                : isFocused
+                  ? 8
+                  : 6,
+              opacity: hasOtherFocused ? 0.35 : baseOpacity,
+              lineCap: 'round',
+              lineJoin: 'round',
+            });
+
+            stageLine.on('click', (e) => {
+              L.DomEvent.stopPropagation(e);
+              onToggleFocusStageRef.current(stage.index);
+            });
+
+            stageLine.bindTooltip(
+              `Tramo ${stage.index + 1} · ${formatDuration(stage.durationSeconds)} · ${formatDistance(stage.distanceMeters)}`,
+              { sticky: true, direction: 'top' }
+            );
+
+            stageLine.addTo(group);
+          });
+        } else if (!showingEstimatedTraffic) {
           L.polyline(activeRoute.geometry, {
             color: '#0d9488',
             weight: 5.5,
@@ -365,7 +432,98 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           }).addTo(group);
         }
       }
-    }, [routes, selectedRouteIndex, mapStyle, trafficLayerEnabled, tomtomTileUrl, trafficRouteSegments.length]);
+    }, [
+      routes,
+      selectedRouteIndex,
+      mapStyle,
+      trafficLayerEnabled,
+      tomtomTileUrl,
+      trafficRouteSegments.length,
+      showStagesOnMap,
+      routeStages,
+      focusedStageIndex,
+    ]);
+
+    // Draw stage break checkpoint markers between 2-3 hour stages
+    useEffect(() => {
+      const group = stageBreakLayerRef.current;
+      if (!group) return;
+      group.clearLayers();
+
+      if (!showStagesOnMap || routeStages.length <= 1) return;
+
+      routeStages.forEach((stage) => {
+        if (!stage.hasSuggestedBreakAfter || !stage.suggestedBreakLocation) return;
+        const { lat, lng } = stage.suggestedBreakLocation;
+        const stageNum = stage.index + 1;
+        const marker = L.marker([lat, lng], {
+          icon: createStageBreakIcon(stageNum, stage.color),
+          zIndexOffset: 280,
+        });
+
+        const placeName = stage.suggestedBreakName || `Parada sugerida ${stageNum}`;
+        const placeLabel = stage.suggestedBreakLabel || placeName;
+        const popupEl = document.createElement('div');
+        popupEl.className = 'rl-popup';
+
+        const roleEl = document.createElement('div');
+        roleEl.className = 'rl-popup-role';
+        roleEl.textContent = `Fin del Tramo ${stageNum} · ${formatDuration(stage.cumulativeDrivingSeconds)} conduciendo`;
+        popupEl.appendChild(roleEl);
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'rl-popup-title';
+        titleEl.textContent = placeName;
+        popupEl.appendChild(titleEl);
+
+        const hintEl = document.createElement('div');
+        hintEl.className = 'rl-popup-hint';
+        hintEl.textContent = `Km ${Math.round(stage.endDistanceMeters / 1000)}${
+          stageBreakMinutes > 0 ? ` · Descanso sugerido: ${stageBreakMinutes} min` : ''
+        }`;
+        popupEl.appendChild(hintEl);
+
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'rl-popup-add-btn';
+        addBtn.textContent = '+ Agregar como parada';
+        addBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          marker.closePopup();
+          onAddStageBreakStopRef.current({
+            lat,
+            lng,
+            name: placeName,
+            label: placeLabel,
+            dwellMinutes: stageBreakMinutes > 0 ? stageBreakMinutes : 15,
+          });
+        });
+        popupEl.appendChild(addBtn);
+
+        marker.bindPopup(popupEl);
+        marker.addTo(group);
+      });
+    }, [showStagesOnMap, routeStages, stageBreakMinutes]);
+
+    // Fit map bounds onto focused 2-3 hour stage when clicked
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || focusedStageIndex === null) return;
+      const stage = routeStages[focusedStageIndex];
+      if (!stage || stage.coordinates.length < 2) return;
+
+      const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT_PX;
+      const paddingTopLeft: [number, number] = isDesktop && sidebarOpen ? [430, 64] : [36, 72];
+      const paddingBottomRight: [number, number] = [44, 64];
+
+      map.fitBounds(L.latLngBounds(stage.coordinates), {
+        paddingTopLeft,
+        paddingBottomRight,
+        maxZoom: 13,
+        animate: true,
+      });
+    }, [focusedStageIndex, routeStages, sidebarOpen]);
 
     // Real-time TomTom Traffic Flow tiles overlay (green / yellow / red on all roads)
     useEffect(() => {
@@ -395,19 +553,20 @@ export const MapView: React.FC<MapViewProps> = React.memo(
 
       if (!trafficLayerEnabled || tomtomTileUrl || trafficRouteSegments.length === 0) return;
 
+      const showingStages = showStagesOnMap && routeStages.length > 1;
       trafficRouteSegments.forEach((seg) => {
         if (seg.coordinates.length < 2) return;
         const line = L.polyline(seg.coordinates, {
           color: TRAFFIC_SEVERITY_COLORS[seg.severity],
-          weight: 6.5,
-          opacity: 0.96,
+          weight: showingStages ? 4.2 : 6.5,
+          opacity: 0.94,
           lineCap: 'round',
           lineJoin: 'round',
         });
         line.bindTooltip(seg.reason, { sticky: true, direction: 'top' });
         line.addTo(group);
       });
-    }, [trafficLayerEnabled, tomtomTileUrl, trafficRouteSegments]);
+    }, [trafficLayerEnabled, tomtomTileUrl, trafficRouteSegments, showStagesOnMap, routeStages.length]);
 
     // Traffic & road-weather incident markers
     useEffect(() => {
@@ -750,14 +909,25 @@ export const MapView: React.FC<MapViewProps> = React.memo(
 
       if (!userLocation) return;
 
+      if (isOffRouteAlert) {
+        L.circleMarker([userLocation.lat, userLocation.lng], {
+          radius: 17,
+          color: '#dc2626',
+          weight: 2,
+          fillColor: '#ef4444',
+          fillOpacity: 0.22,
+          interactive: false,
+        }).addTo(group);
+      }
+
       L.circleMarker([userLocation.lat, userLocation.lng], {
         radius: 9,
         color: '#ffffff',
         weight: 3,
-        fillColor: '#2563eb',
+        fillColor: isOffRouteAlert ? '#dc2626' : '#2563eb',
         fillOpacity: 1,
       })
-        .bindTooltip('Tu ubicación actual')
+        .bindTooltip(isOffRouteAlert ? '¡Fuera de rumbo!' : 'Tu ubicación actual')
         .addTo(group);
 
       if (followUser) {
@@ -767,7 +937,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           map.setZoom(targetZoom, { animate: true });
         }
       }
-    }, [userLocation, followUser]);
+    }, [userLocation, followUser, isOffRouteAlert]);
 
     const validWaypointsCount = useMemo(
       () => waypoints.filter((w) => w.lat !== null && w.lng !== null).length,

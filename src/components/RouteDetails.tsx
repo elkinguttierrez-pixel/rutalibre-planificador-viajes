@@ -16,11 +16,21 @@ import {
   Route as RouteIcon,
   Share2,
 } from 'lucide-react';
-import { PoiPlace, RouteOption, RouteStep, VehicleAutonomyStats, Waypoint } from '../types';
+import {
+  PoiPlace,
+  RouteOption,
+  RouteStagePlan,
+  RouteStep,
+  StageBreakStopInput,
+  StageTargetHours,
+  VehicleAutonomyStats,
+  Waypoint,
+} from '../types';
 import { buildGoogleMapsUrl, buildWazeUrl, downloadGpx } from '../utils/export';
 import { calculateEta, formatDistance, formatDuration } from '../utils/format';
 import { formatDecimal, formatWholeKm } from '../utils/fuel';
 import { RoutePoisSection } from './RoutePoisSection';
+import { RouteStagesSection } from './RouteStagesSection';
 
 interface RouteDetailsProps {
   waypoints: Waypoint[];
@@ -54,6 +64,17 @@ interface RouteDetailsProps {
   onAddPoiAsStop: (poi: PoiPlace) => void;
   onRouteToParking: (poi: PoiPlace) => void;
   trafficDelaySeconds?: number;
+  stagePlan: RouteStagePlan | null;
+  stageTargetHours: StageTargetHours;
+  onChangeStageTargetHours: (hours: StageTargetHours) => void;
+  stageBreakMinutes: number;
+  onChangeStageBreakMinutes: (minutes: number) => void;
+  showStagesOnMap: boolean;
+  onToggleShowStagesOnMap: () => void;
+  focusedStageIndex: number | null;
+  onToggleFocusStage: (index: number) => void;
+  onAddStageBreakStop: (stop: StageBreakStopInput) => void;
+  onApplyStageBreaks: (stops: StageBreakStopInput[]) => void;
 }
 
 function ManeuverIcon({ type, modifier }: { type: string; modifier?: string }) {
@@ -98,6 +119,17 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
     onAddPoiAsStop,
     onRouteToParking,
     trafficDelaySeconds = 0,
+    stagePlan,
+    stageTargetHours,
+    onChangeStageTargetHours,
+    stageBreakMinutes,
+    onChangeStageBreakMinutes,
+    showStagesOnMap,
+    onToggleShowStagesOnMap,
+    focusedStageIndex,
+    onToggleFocusStage,
+    onAddStageBreakStop,
+    onApplyStageBreaks,
   }) => {
     const [directionsOpen, setDirectionsOpen] = useState(false);
 
@@ -177,6 +209,23 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
             </span>
           )}
         </div>
+
+        {/* Automatic route division into 2-3 hour driving stages */}
+        <RouteStagesSection
+          plan={stagePlan}
+          departureTime={departureTime}
+          targetHours={stageTargetHours}
+          onChangeTargetHours={onChangeStageTargetHours}
+          breakMinutes={stageBreakMinutes}
+          onChangeBreakMinutes={onChangeStageBreakMinutes}
+          showStagesOnMap={showStagesOnMap}
+          onToggleShowStagesOnMap={onToggleShowStagesOnMap}
+          focusedStageIndex={focusedStageIndex}
+          onToggleFocusStage={onToggleFocusStage}
+          onAddBreakStop={onAddStageBreakStop}
+          onApplyAllBreakStops={onApplyStageBreaks}
+          existingWaypoints={waypoints}
+        />
 
         {/* Fuel & vehicle autonomy estimate for this route */}
         {vehicleStats.isConfigured ? (

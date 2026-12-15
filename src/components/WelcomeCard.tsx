@@ -20,6 +20,9 @@ export const WelcomeCard: React.FC<WelcomeCardProps> = React.memo(({ onLoadExamp
         <Check size={14} /> Rutas en carro con múltiples paradas y tiempos reales
       </li>
       <li>
+        <Check size={14} /> División automática del recorrido en tramos de 2 a 3 horas
+      </li>
+      <li>
         <Check size={14} /> Arrastra los marcadores en el mapa para ajustar tu ruta
       </li>
       <li>

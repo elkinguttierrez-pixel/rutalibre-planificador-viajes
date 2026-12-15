@@ -1,7 +1,7 @@
 import React from 'react';
-import { Pause, Play, Square } from 'lucide-react';
+import { AlertTriangle, Pause, Play, Square } from 'lucide-react';
 import { evaluateLiveGpsTraffic } from '../services/traffic';
-import { LiveTripSnapshot, RouteOption } from '../types';
+import { LiveTripSnapshot, OffRouteState, RouteOption } from '../types';
 import {
   formatElapsedTime,
   formatSpeedKmh,
@@ -10,6 +10,7 @@ import {
 
 interface LiveTripHudProps {
   trip: LiveTripSnapshot;
+  offRoute: OffRouteState;
   activeRoute?: RouteOption;
   onPause: () => void;
   onResume: () => void;
@@ -17,18 +18,23 @@ interface LiveTripHudProps {
 }
 
 export const LiveTripHud: React.FC<LiveTripHudProps> = React.memo(
-  ({ trip, activeRoute, onPause, onResume, onFinish }) => {
+  ({ trip, offRoute, activeRoute, onPause, onResume, onFinish }) => {
     if (trip.status !== 'running' && trip.status !== 'paused') {
       return null;
     }
 
     const isRunning = trip.status === 'running';
+    const isOffRouteAlert = isRunning && offRoute.isAlertActive;
     const liveFlow = isRunning
       ? evaluateLiveGpsTraffic(trip.speedKmh, trip.elapsedSeconds, activeRoute)
       : null;
 
     return (
-      <div className="live-map-hud" role="region" aria-label="Velocímetro y datos del viaje en vivo">
+      <div
+        className={`live-map-hud ${isOffRouteAlert ? 'is-off-route' : ''}`}
+        role="region"
+        aria-label="Velocímetro y datos del viaje en vivo"
+      >
         <div className="hud-metric hud-speed">
           <strong>{formatSpeedKmh(trip.speedKmh)}</strong>
           <span>km/h</span>
@@ -48,14 +54,27 @@ export const LiveTripHud: React.FC<LiveTripHudProps> = React.memo(
           <span>km</span>
         </div>
 
-        {liveFlow && (
+        {isOffRouteAlert ? (
           <>
             <div className="hud-divider" />
-            <span className={`hud-traffic-pill ${liveFlow.severity}`} title="Estado estimado por velocidad GPS">
-              <i className={`swatch ${liveFlow.severity}`} />
-              <span>{liveFlow.label}</span>
+            <span className="hud-offroute-pill" role="alert">
+              <AlertTriangle size={12} />
+              <span>Fuera de rumbo</span>
             </span>
           </>
+        ) : (
+          liveFlow && (
+            <>
+              <div className="hud-divider" />
+              <span
+                className={`hud-traffic-pill ${liveFlow.severity}`}
+                title="Estado estimado por velocidad GPS"
+              >
+                <i className={`swatch ${liveFlow.severity}`} />
+                <span>{liveFlow.label}</span>
+              </span>
+            </>
+          )
         )}
 
         <div className="hud-actions">

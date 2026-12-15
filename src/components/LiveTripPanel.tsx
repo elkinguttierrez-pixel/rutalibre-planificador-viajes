@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Clock,
   Flag,
   Fuel,
@@ -9,12 +10,16 @@ import {
   Navigation,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Route as RouteIcon,
   Square,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import { LiveTripSnapshot, VehicleAutonomyStats } from '../types';
+import { OFF_ROUTE_ALERT_DELAY_SECONDS } from '../hooks/useOffRouteAlert';
+import { LiveTripSnapshot, OffRouteState, VehicleAutonomyStats } from '../types';
 import { formatDistance } from '../utils/format';
 import { formatWholeKm } from '../utils/fuel';
 import {
@@ -25,6 +30,8 @@ import {
 
 interface LiveTripPanelProps {
   trip: LiveTripSnapshot;
+  offRoute: OffRouteState;
+  destinationName?: string;
   plannedDistanceMeters?: number;
   intermediateStopsCount?: number;
   vehicleStats: VehicleAutonomyStats;
@@ -37,11 +44,16 @@ interface LiveTripPanelProps {
   onFinish: () => void;
   onReset: () => void;
   onLogRefuelFromTrip: (distanceKm: number) => void;
+  onRerouteFromCurrentLocation: () => void;
+  onToggleOffRouteMute: () => void;
+  onToggleAutoReroute: () => void;
 }
 
 export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
   ({
     trip,
+    offRoute,
+    destinationName,
     plannedDistanceMeters,
     intermediateStopsCount = 0,
     vehicleStats,
@@ -54,6 +66,9 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
     onFinish,
     onReset,
     onLogRefuelFromTrip,
+    onRerouteFromCurrentLocation,
+    onToggleOffRouteMute,
+    onToggleAutoReroute,
   }) => {
     if (trip.status === 'idle') {
       return (
@@ -152,6 +167,13 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
     }
 
     const isRunning = trip.status === 'running';
+    const isOffRouteAlert = isRunning && offRoute.isAlertActive;
+    const isOffRoutePending =
+      isRunning && offRoute.isOffRoute && !offRoute.isAlertActive;
+    const secondsUntilAlert = Math.max(
+      1,
+      OFF_ROUTE_ALERT_DELAY_SECONDS - offRoute.offRouteSeconds
+    );
     const hasPlannedDistance =
       typeof plannedDistanceMeters === 'number' && plannedDistanceMeters > 0;
     const progressPct = hasPlannedDistance
@@ -163,13 +185,25 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
 
     return (
       <section
-        className={`live-trip-card ${isRunning ? 'is-running' : 'is-paused'}`}
+        className={`live-trip-card ${isRunning ? 'is-running' : 'is-paused'} ${
+          isOffRouteAlert ? 'is-off-route' : ''
+        }`}
         aria-label="Telemetría del viaje en vivo"
       >
         <div className="live-trip-header">
-          <div className="live-status-badge">
-            <span className={`live-dot ${isRunning ? 'pulsing' : 'paused'}`} />
-            <span>{isRunning ? 'En ruta' : 'En pausa'}</span>
+          <div className={`live-status-badge ${isOffRouteAlert ? 'off-route' : ''}`}>
+            <span
+              className={`live-dot ${
+                isOffRouteAlert ? 'off-route' : isRunning ? 'pulsing' : 'paused'
+              }`}
+            />
+            <span>
+              {isOffRouteAlert
+                ? 'Fuera de rumbo'
+                : isRunning
+                  ? 'En ruta'
+                  : 'En pausa'}
+            </span>
           </div>
 
           <div className="live-header-right">
@@ -257,6 +291,103 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
             </div>
           </div>
         )}
+
+        {isOffRouteAlert && (
+          <div className="live-offroute-alert" role="alert">
+            <div className="live-offroute-top">
+              <div className="live-offroute-title">
+                <AlertTriangle size={15} />
+                <span>¡Alerta: fuera de rumbo!</span>
+              </div>
+              <button
+                type="button"
+                className="live-offroute-mute"
+                onClick={onToggleOffRouteMute}
+                title={offRoute.muted ? 'Activar sonido' : 'Silenciar sonido'}
+                aria-label={offRoute.muted ? 'Activar sonido' : 'Silenciar sonido'}
+              >
+                {offRoute.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+              </button>
+            </div>
+            <p className="live-offroute-desc">
+              Llevas{' '}
+              <strong>
+                {Math.floor(offRoute.offRouteSeconds / 60)} min{' '}
+                {offRoute.offRouteSeconds % 60 > 0
+                  ? `${offRoute.offRouteSeconds % 60} s`
+                  : ''}
+              </strong>{' '}
+              fuera de la ruta
+              {offRoute.distanceFromRouteMeters !== null
+                ? ` (a ${formatDistance(offRoute.distanceFromRouteMeters)})`
+                : ''}
+              .
+            </p>
+            <button
+              type="button"
+              className="live-offroute-reroute-btn"
+              onClick={onRerouteFromCurrentLocation}
+            >
+              <RefreshCw size={13} />
+              <span>
+                Nuevo recorrido hacia {destinationName || 'el destino'}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {isOffRoutePending && (
+          <div className="live-offroute-pending-box" role="status">
+            <div className="live-offroute-pending-head">
+              <div className="live-offroute-pending-msg">
+                <AlertTriangle size={13} />
+                <span>
+                  GPS fuera de la ruta
+                  {offRoute.distanceFromRouteMeters !== null
+                    ? ` (${formatDistance(offRoute.distanceFromRouteMeters)})`
+                    : ''}{' '}
+                  ·{' '}
+                  {offRoute.autoRerouteEnabled
+                    ? `Nuevo recorrido en ${secondsUntilAlert} s`
+                    : `Alerta en ${secondsUntilAlert} s`}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`live-auto-reroute-chip ${offRoute.autoRerouteEnabled ? 'on' : ''}`}
+                onClick={onToggleAutoReroute}
+                title={
+                  offRoute.autoRerouteEnabled
+                    ? 'Al pasar 1 min fuera de rumbo se iniciará automáticamente un nuevo recorrido al destino'
+                    : 'Activar inicio automático de nuevo recorrido tras 1 min fuera de rumbo'
+                }
+              >
+                {offRoute.autoRerouteEnabled ? 'Auto ON' : 'Auto OFF'}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="live-offroute-now-btn"
+              onClick={onRerouteFromCurrentLocation}
+            >
+              <RefreshCw size={12} />
+              <span>Iniciar nuevo recorrido al destino ahora</span>
+            </button>
+          </div>
+        )}
+
+        {!isOffRouteAlert &&
+          !isOffRoutePending &&
+          isRunning &&
+          offRoute.lastAutoRerouteAt !== null && (
+            <div className="live-offroute-rerouted-note" role="status">
+              <Navigation size={13} />
+              <span>
+                Nuevo recorrido hacia <strong>{destinationName || 'tu destino'}</strong>{' '}
+                iniciado desde tu ubicación GPS.
+              </span>
+            </div>
+          )}
 
         {trip.error && (
           <div className="live-gps-warning" role="status">
