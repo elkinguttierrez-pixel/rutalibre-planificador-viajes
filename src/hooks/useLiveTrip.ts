@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LatLng, LiveTripSnapshot, LiveTripStatus } from '../types';
 import { haversineMeters } from '../utils/geo';
+import { useWakeLock } from './useWakeLock';
 
 interface LastFix {
   point: LatLng;
@@ -32,40 +33,19 @@ export function useLiveTrip(showToast: (message: string) => void) {
   const statusRef = useRef<LiveTripStatus>('idle');
   const watchIdRef = useRef<number | null>(null);
   const timerIdRef = useRef<number | null>(null);
-  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const accumulatedMsRef = useRef(0);
   const segmentStartMsRef = useRef<number | null>(null);
   const lastFixRef = useRef<LastFix | null>(null);
   const lastSpeedUpdateMsRef = useRef<number>(0);
 
+  useWakeLock(trip.status === 'running');
+
   const getActiveElapsedMs = useCallback(() => {
     if (segmentStartMsRef.current === null) {
       return accumulatedMsRef.current;
     }
     return accumulatedMsRef.current + (Date.now() - segmentStartMsRef.current);
-  }, []);
-
-  const releaseWakeLock = useCallback(() => {
-    const current = wakeLockRef.current;
-    wakeLockRef.current = null;
-    if (current) {
-      void current.release().catch(() => {
-        // Ignore release errors
-      });
-    }
-  }, []);
-
-  const requestWakeLock = useCallback(() => {
-    if (!('wakeLock' in navigator) || !navigator.wakeLock) return;
-    void navigator.wakeLock
-      .request('screen')
-      .then((sentinel) => {
-        wakeLockRef.current = sentinel;
-      })
-      .catch(() => {
-        // Wake Lock may be unavailable on desktop or battery saver
-      });
   }, []);
 
   const stopWatch = useCallback(() => {
@@ -77,8 +57,7 @@ export function useLiveTrip(showToast: (message: string) => void) {
       window.clearInterval(timerIdRef.current);
       timerIdRef.current = null;
     }
-    releaseWakeLock();
-  }, [releaseWakeLock]);
+  }, []);
 
   const startWatchAndTimer = useCallback(() => {
     if (!navigator.geolocation) {
@@ -227,9 +206,7 @@ export function useLiveTrip(showToast: (message: string) => void) {
         };
       });
     }, 1000);
-
-    requestWakeLock();
-  }, [getActiveElapsedMs, requestWakeLock, showToast]);
+  }, [getActiveElapsedMs, showToast]);
 
   const startTrip = useCallback(() => {
     if (!navigator.geolocation) {
@@ -339,19 +316,6 @@ export function useLiveTrip(showToast: (message: string) => void) {
     }));
   }, []);
 
-  // Re-acquire screen wake lock when user returns to the tab while driving
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && statusRef.current === 'running') {
-        requestWakeLock();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [requestWakeLock]);
-
   // Cleanup GPS watch & timers on unmount
   useEffect(() => {
     return () => {
@@ -359,15 +323,27 @@ export function useLiveTrip(showToast: (message: string) => void) {
     };
   }, [stopWatch]);
 
-  return {
-    trip,
-    followUser,
-    setFollowUser,
-    startTrip,
-    pauseTrip,
-    resumeTrip,
-    finishTrip,
-    resetTrip,
-    restartTripFromPosition,
-  };
+  return useMemo(
+    () => ({
+      trip,
+      followUser,
+      setFollowUser,
+      startTrip,
+      pauseTrip,
+      resumeTrip,
+      finishTrip,
+      resetTrip,
+      restartTripFromPosition,
+    }),
+    [
+      trip,
+      followUser,
+      startTrip,
+      pauseTrip,
+      resumeTrip,
+      finishTrip,
+      resetTrip,
+      restartTripFromPosition,
+    ]
+  );
 }

@@ -23,6 +23,21 @@ export function haversineMeters(a: LatLng, b: LatLng): number {
 }
 
 /**
+ * Computes total length in meters of a `[lat, lng]` polyline.
+ */
+export function computePolylineLengthMeters(points: [number, number][]): number {
+  if (points.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += haversineMeters(
+      { lat: points[i - 1][0], lng: points[i - 1][1] },
+      { lat: points[i][0], lng: points[i][1] }
+    );
+  }
+  return total;
+}
+
+/**
  * Computes the shortest perpendicular distance in meters from a point to a polyline
  * represented as `[lat, lng]` vertex pairs.
  */

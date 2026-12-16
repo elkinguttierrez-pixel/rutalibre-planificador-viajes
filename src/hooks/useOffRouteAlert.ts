@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LatLng, LiveTripStatus, OffRouteState, RouteOption } from '../types';
 import { distanceToPolylineMeters } from '../utils/geo';
 
@@ -76,7 +76,8 @@ export function useOffRouteAlert(
   accuracyMeters: number | null,
   activeRoute: RouteOption | undefined,
   showToast: (message: string) => void,
-  onAutoStartNewRoute?: (position: LatLng) => boolean
+  onAutoStartNewRoute?: (position: LatLng) => boolean,
+  enabled = true
 ) {
   const [offRoute, setOffRoute] = useState<OffRouteState>(INITIAL_OFF_ROUTE);
 
@@ -130,6 +131,7 @@ export function useOffRouteAlert(
   // Evaluate distance from planned route whenever GPS position, route, or trip status changes
   useEffect(() => {
     if (
+      !enabled ||
       tripStatus !== 'running' ||
       !activeRoute ||
       activeRoute.geometry.length < 2 ||
@@ -227,11 +229,11 @@ export function useOffRouteAlert(
       isAlertActive: elapsedSec >= OFF_ROUTE_ALERT_DELAY_SECONDS,
       distanceFromRouteMeters: roundedDist,
     }));
-  }, [tripStatus, currentPosition, accuracyMeters, activeRoute, resetTracking, showToast]);
+  }, [enabled, tripStatus, currentPosition, accuracyMeters, activeRoute, resetTracking, showToast]);
 
   // Tick every second while off-route so the 1-minute threshold triggers promptly even when stationary
   useEffect(() => {
-    if (tripStatus !== 'running' || !offRoute.isOffRoute) return;
+    if (!enabled || tripStatus !== 'running' || !offRoute.isOffRoute) return;
 
     const timerId = window.setInterval(() => {
       const startedAt = offRouteSinceMsRef.current;
@@ -302,7 +304,7 @@ export function useOffRouteAlert(
     }, 1000);
 
     return () => window.clearInterval(timerId);
-  }, [tripStatus, offRoute.isOffRoute, showToast]);
+  }, [enabled, tripStatus, offRoute.isOffRoute, showToast]);
 
   const toggleMute = useCallback(() => {
     setOffRoute((prev) => ({ ...prev, muted: !prev.muted }));
@@ -342,12 +344,22 @@ export function useOffRouteAlert(
     }));
   }, []);
 
-  return {
-    offRoute,
-    toggleMute,
-    toggleAutoReroute,
-    dismissBanner,
-    resetOffRoute: resetTracking,
-    markManualNewRouteStarted,
-  };
+  return useMemo(
+    () => ({
+      offRoute,
+      toggleMute,
+      toggleAutoReroute,
+      dismissBanner,
+      resetOffRoute: resetTracking,
+      markManualNewRouteStarted,
+    }),
+    [
+      offRoute,
+      toggleMute,
+      toggleAutoReroute,
+      dismissBanner,
+      resetTracking,
+      markManualNewRouteStarted,
+    ]
+  );
 }

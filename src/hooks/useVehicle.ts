@@ -97,12 +97,15 @@ export function useVehicle(showToast: (message: string) => void) {
     showToast('Historial borrado · Volvió a autonomía teórica (40 km/gal)');
   }, [showToast]);
 
-  return {
-    profile,
-    stats,
-    updateVehicleConfig,
-    addRefuel,
-    deleteRefuel,
-    clearRefuels,
-  };
+  return useMemo(
+    () => ({
+      profile,
+      stats,
+      updateVehicleConfig,
+      addRefuel,
+      deleteRefuel,
+      clearRefuels,
+    }),
+    [profile, stats, updateVehicleConfig, addRefuel, deleteRefuel, clearRefuels]
+  );
 }

@@ -52,9 +52,15 @@ function clearRouteUrlParams(): void {
   if (typeof window === 'undefined') return;
   try {
     const url = new URL(window.location.href);
-    if (url.searchParams.has('r') || url.searchParams.has('dest')) {
-      url.searchParams.delete('r');
-      url.searchParams.delete('dest');
+    const keys = ['r', 'dest', 'ruta', 'destino', 'nombre', 'de'];
+    let changed = false;
+    for (const key of keys) {
+      if (url.searchParams.has(key)) {
+        url.searchParams.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) {
       const next = `${url.pathname}${url.search}${url.hash}`;
       window.history.replaceState({}, '', next);
     }
@@ -158,9 +164,12 @@ export function useTripPlanner(showToast: (message: string) => void) {
     }
   }, [waypoints]);
 
-  // Persist draft waypoints locally
+  // Persist draft waypoints locally (debounced to avoid blocking rapid updates)
   useEffect(() => {
-    saveDraftWaypoints(waypoints);
+    const timer = window.setTimeout(() => {
+      saveDraftWaypoints(waypoints);
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [waypoints]);
 
   // Persist saved trips locally
@@ -1049,6 +1058,24 @@ export function useTripPlanner(showToast: (message: string) => void) {
     setIncomingSharedDestination(null);
   }, []);
 
+  const handleApplyCustomWaypoints = useCallback(
+    (nextWaypoints: Waypoint[], toastMessage?: string) => {
+      if (nextWaypoints.length < 2) return;
+      clearRouteUrlParams();
+      setWaypoints(nextWaypoints);
+      setIncomingSharedDestination(null);
+      setPickingWaypointId(null);
+      setClearedStopsSnapshot(null);
+      setTripCompletedFlag(false);
+      clearedEndpointsRef.current = {};
+      setFitTrigger((n) => n + 1);
+      if (toastMessage) {
+        showToast(toastMessage);
+      }
+    },
+    [showToast]
+  );
+
   const intermediateStopsCount = useMemo(
     () => Math.max(0, waypoints.length - 2),
     [waypoints.length]
@@ -1144,5 +1171,6 @@ export function useTripPlanner(showToast: (message: string) => void) {
     incomingSharedDestination,
     handleApplySharedDestination,
     handleDismissSharedDestination,
+    handleApplyCustomWaypoints,
   };
 }

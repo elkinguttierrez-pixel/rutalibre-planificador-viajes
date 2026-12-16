@@ -1,4 +1,4 @@
-import { RouteOption, SharedDestination, Waypoint } from '../types';
+import { ExploreMarker, RouteOption, SharedDestination, Waypoint } from '../types';
 import { createId } from './format';
 
 export function buildGoogleMapsUrl(waypoints: Waypoint[]): string | null {
@@ -55,6 +55,26 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
+function triggerGpxDownload(gpxXml: string, name: string, fallbackSlug: string): void {
+  const blob = new Blob([gpxXml], { type: 'application/gpx+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const safeName =
+    name
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/^-|-$/g, '') || fallbackSlug;
+  link.href = url;
+  link.download = `${safeName}.gpx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  // Delay revoke slightly so mobile browsers finish reading the blob
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function downloadGpx(
   waypoints: Waypoint[],
   route: RouteOption,
@@ -87,23 +107,41 @@ ${trkptXml}
   </trk>
 </gpx>`;
 
-  const blob = new Blob([gpx], { type: 'application/gpx+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  const safeName =
-    tripName
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/gi, '-')
-      .replace(/^-|-$/g, '') || 'ruta-viaje';
-  link.href = url;
-  link.download = `${safeName}.gpx`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  // Delay revoke slightly so mobile browsers finish reading the blob
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  triggerGpxDownload(gpx, tripName, 'ruta-viaje');
+}
+
+export function downloadExplorationGpx(
+  track: [number, number][],
+  markers: ExploreMarker[],
+  explorationName = 'Exploracion RutaLibre'
+): void {
+  const wptXml = markers
+    .map(
+      (m, idx) =>
+        `  <wpt lat="${m.lat.toFixed(6)}" lon="${m.lng.toFixed(6)}">\n    <name>${escapeXml(m.name || `Punto ${idx + 1}`)}</name>\n    <desc>${escapeXml(m.note || m.category)}</desc>\n    <time>${escapeXml(m.createdAt)}</time>\n  </wpt>`
+    )
+    .join('\n');
+
+  const trkptXml = track
+    .map(([lat, lng]) => `      <trkpt lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}"></trkpt>`)
+    .join('\n');
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="RutaLibre Modo Exploracion" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>${escapeXml(explorationName)}</name>
+    <time>${new Date().toISOString()}</time>
+  </metadata>
+${wptXml}
+  <trk>
+    <name>${escapeXml(explorationName)}</name>
+    <trkseg>
+${trkptXml}
+    </trkseg>
+  </trk>
+</gpx>`;
+
+  triggerGpxDownload(gpx, explorationName, 'exploracion');
 }
 
 export function encodeWaypointsToUrl(waypoints: Waypoint[]): string {

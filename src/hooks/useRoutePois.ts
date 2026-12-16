@@ -1,6 +1,63 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { findNearestParking, findRoutePois } from '../services/poi';
 import { LatLng, PoiPlace, RouteOption } from '../types';
+
+type EnRoutePoiCategory = 'fuel' | 'restaurant' | 'hotel';
+
+function useRoutePoiCategory(
+  category: EnRoutePoiCategory,
+  activeRoute: RouteOption | undefined,
+  routeKey: string
+) {
+  const [visible, setVisible] = useState(false);
+  const [places, setPlaces] = useState<PoiPlace[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const routeRef = useRef(activeRoute);
+  routeRef.current = activeRoute;
+
+  useEffect(() => {
+    const route = routeRef.current;
+    if (!visible || !route || route.geometry.length < 2) {
+      setPlaces([]);
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setLoading(true);
+
+    findRoutePois(route.geometry, category, controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) {
+          setPlaces(items);
+        }
+      })
+      .catch((err) => {
+        if ((err as Error).name === 'AbortError') return;
+        setPlaces([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [visible, routeKey, category]);
+
+  useEffect(() => {
+    if (!routeKey) {
+      setVisible(false);
+    }
+  }, [routeKey]);
+
+  const toggle = useCallback(() => {
+    setVisible((prev) => !prev);
+  }, []);
+
+  return { visible, places, loading, toggle };
+}
 
 export function useRoutePois(
   activeRoute: RouteOption | undefined,
@@ -8,19 +65,6 @@ export function useRoutePois(
 ) {
   const [parkingPlaces, setParkingPlaces] = useState<PoiPlace[]>([]);
   const [parkingLoading, setParkingLoading] = useState(false);
-
-  const [showFuel, setShowFuel] = useState(false);
-  const [fuelPlaces, setFuelPlaces] = useState<PoiPlace[]>([]);
-  const [fuelLoading, setFuelLoading] = useState(false);
-
-  const [showRestaurants, setShowRestaurants] = useState(false);
-  const [restaurantPlaces, setRestaurantPlaces] = useState<PoiPlace[]>([]);
-  const [restaurantsLoading, setRestaurantsLoading] = useState(false);
-
-  const [showHotels, setShowHotels] = useState(false);
-  const [hotelPlaces, setHotelPlaces] = useState<PoiPlace[]>([]);
-  const [hotelsLoading, setHotelsLoading] = useState(false);
-
   const [focusedPoi, setFocusedPoi] = useState<PoiPlace | null>(null);
 
   const destKey = destination
@@ -31,9 +75,13 @@ export function useRoutePois(
     ? `${activeRoute.id}:${Math.round(activeRoute.distance)}:${activeRoute.geometry.length}`
     : '';
 
+  const destRef = useRef(destination);
+  destRef.current = destination;
+
   // Auto-fetch nearest parking at destination whenever destination changes
   useEffect(() => {
-    if (!destination || !destKey) {
+    const dest = destRef.current;
+    if (!dest || !destKey) {
       setParkingPlaces([]);
       setParkingLoading(false);
       return;
@@ -42,7 +90,7 @@ export function useRoutePois(
     const controller = new AbortController();
     setParkingLoading(true);
 
-    findNearestParking(destination, controller.signal)
+    findNearestParking(dest, controller.signal)
       .then((items) => {
         if (!controller.signal.aborted) {
           setParkingPlaces(items);
@@ -59,123 +107,17 @@ export function useRoutePois(
       });
 
     return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destKey]);
 
-  // Fetch fuel stations along route when toggle is active
+  const fuel = useRoutePoiCategory('fuel', activeRoute, routeKey);
+  const restaurants = useRoutePoiCategory('restaurant', activeRoute, routeKey);
+  const hotels = useRoutePoiCategory('hotel', activeRoute, routeKey);
+
   useEffect(() => {
-    if (!showFuel || !activeRoute || activeRoute.geometry.length < 2) {
-      setFuelPlaces([]);
-      setFuelLoading(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    setFuelLoading(true);
-
-    findRoutePois(activeRoute.geometry, 'fuel', controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) {
-          setFuelPlaces(items);
-        }
-      })
-      .catch((err) => {
-        if ((err as Error).name === 'AbortError') return;
-        setFuelPlaces([]);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setFuelLoading(false);
-        }
-      });
-
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showFuel, routeKey]);
-
-  // Fetch restaurants along route when toggle is active
-  useEffect(() => {
-    if (!showRestaurants || !activeRoute || activeRoute.geometry.length < 2) {
-      setRestaurantPlaces([]);
-      setRestaurantsLoading(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    setRestaurantsLoading(true);
-
-    findRoutePois(activeRoute.geometry, 'restaurant', controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) {
-          setRestaurantPlaces(items);
-        }
-      })
-      .catch((err) => {
-        if ((err as Error).name === 'AbortError') return;
-        setRestaurantPlaces([]);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setRestaurantsLoading(false);
-        }
-      });
-
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showRestaurants, routeKey]);
-
-  // Fetch hotels along route when toggle is active
-  useEffect(() => {
-    if (!showHotels || !activeRoute || activeRoute.geometry.length < 2) {
-      setHotelPlaces([]);
-      setHotelsLoading(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    setHotelsLoading(true);
-
-    findRoutePois(activeRoute.geometry, 'hotel', controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) {
-          setHotelPlaces(items);
-        }
-      })
-      .catch((err) => {
-        if ((err as Error).name === 'AbortError') return;
-        setHotelPlaces([]);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setHotelsLoading(false);
-        }
-      });
-
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showHotels, routeKey]);
-
-  // Reset en-route toggles cleanly when route disappears
-  useEffect(() => {
-    if (!activeRoute) {
-      setShowFuel(false);
-      setShowRestaurants(false);
-      setShowHotels(false);
+    if (!routeKey) {
       setFocusedPoi(null);
     }
-  }, [activeRoute]);
-
-  const toggleFuel = useCallback(() => {
-    setShowFuel((prev) => !prev);
-  }, []);
-
-  const toggleRestaurants = useCallback(() => {
-    setShowRestaurants((prev) => !prev);
-  }, []);
-
-  const toggleHotels = useCallback(() => {
-    setShowHotels((prev) => !prev);
-  }, []);
+  }, [routeKey]);
 
   const clearFocusedPoi = useCallback(() => {
     setFocusedPoi(null);
@@ -186,39 +128,61 @@ export function useRoutePois(
   const mapPois = useMemo(() => {
     const items: PoiPlace[] = [];
     if (nearestParking) items.push(nearestParking);
-    if (showFuel) items.push(...fuelPlaces);
-    if (showRestaurants) items.push(...restaurantPlaces);
-    if (showHotels) items.push(...hotelPlaces);
+    if (fuel.visible) items.push(...fuel.places);
+    if (restaurants.visible) items.push(...restaurants.places);
+    if (hotels.visible) items.push(...hotels.places);
     return items;
   }, [
     nearestParking,
-    showFuel,
-    fuelPlaces,
-    showRestaurants,
-    restaurantPlaces,
-    showHotels,
-    hotelPlaces,
+    fuel.visible,
+    fuel.places,
+    restaurants.visible,
+    restaurants.places,
+    hotels.visible,
+    hotels.places,
   ]);
 
-  return {
-    parkingPlaces,
-    nearestParking,
-    parkingLoading,
-    showFuel,
-    fuelPlaces,
-    fuelLoading,
-    toggleFuel,
-    showRestaurants,
-    restaurantPlaces,
-    restaurantsLoading,
-    toggleRestaurants,
-    showHotels,
-    hotelPlaces,
-    hotelsLoading,
-    toggleHotels,
-    focusedPoi,
-    setFocusedPoi,
-    clearFocusedPoi,
-    mapPois,
-  };
+  return useMemo(
+    () => ({
+      parkingPlaces,
+      nearestParking,
+      parkingLoading,
+      showFuel: fuel.visible,
+      fuelPlaces: fuel.places,
+      fuelLoading: fuel.loading,
+      toggleFuel: fuel.toggle,
+      showRestaurants: restaurants.visible,
+      restaurantPlaces: restaurants.places,
+      restaurantsLoading: restaurants.loading,
+      toggleRestaurants: restaurants.toggle,
+      showHotels: hotels.visible,
+      hotelPlaces: hotels.places,
+      hotelsLoading: hotels.loading,
+      toggleHotels: hotels.toggle,
+      focusedPoi,
+      setFocusedPoi,
+      clearFocusedPoi,
+      mapPois,
+    }),
+    [
+      parkingPlaces,
+      nearestParking,
+      parkingLoading,
+      fuel.visible,
+      fuel.places,
+      fuel.loading,
+      fuel.toggle,
+      restaurants.visible,
+      restaurants.places,
+      restaurants.loading,
+      restaurants.toggle,
+      hotels.visible,
+      hotels.places,
+      hotels.loading,
+      hotels.toggle,
+      focusedPoi,
+      clearFocusedPoi,
+      mapPois,
+    ]
+  );
 }

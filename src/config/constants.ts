@@ -44,6 +44,10 @@ export const STORAGE_KEYS = {
   tomtomApiKey: 'rutalibre_tomtom_api_key_v1',
   trafficLayerEnabled: 'rutalibre_traffic_layer_enabled_v1',
   stagePrefs: 'rutalibre_stage_prefs_v1',
+  appMode: 'rutalibre_app_mode_v1',
+  exploreDraft: 'rutalibre_explore_draft_v1',
+  savedExplorations: 'rutalibre_saved_explorations_v1',
+  voiceGuidanceEnabled: 'rutalibre_voice_guidance_v1',
 } as const;
 
 export const DEFAULT_BASE_KM_PER_GALLON = 40;

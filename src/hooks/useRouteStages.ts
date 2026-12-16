@@ -164,17 +164,31 @@ export function useRouteStages(
     setFocusedStageIndex(null);
   }, []);
 
-  return {
-    plan,
-    targetHours,
-    setTargetHours,
-    breakMinutes,
-    setBreakMinutes,
-    showStagesOnMap,
-    toggleShowStagesOnMap,
-    focusedStageIndex,
-    setFocusedStageIndex,
-    toggleFocusStage,
-    clearFocusedStage,
-  };
+  return useMemo(
+    () => ({
+      plan,
+      targetHours,
+      setTargetHours,
+      breakMinutes,
+      setBreakMinutes,
+      showStagesOnMap,
+      toggleShowStagesOnMap,
+      focusedStageIndex,
+      setFocusedStageIndex,
+      toggleFocusStage,
+      clearFocusedStage,
+    }),
+    [
+      plan,
+      targetHours,
+      setTargetHours,
+      breakMinutes,
+      setBreakMinutes,
+      showStagesOnMap,
+      toggleShowStagesOnMap,
+      focusedStageIndex,
+      toggleFocusStage,
+      clearFocusedStage,
+    ]
+  );
 }

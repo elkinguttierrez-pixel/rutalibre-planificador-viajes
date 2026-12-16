@@ -4,9 +4,11 @@ import 'leaflet/dist/leaflet.css';
 import {
   BedDouble,
   Crosshair,
+  Footprints,
   Fuel,
   KeyRound,
   Layers,
+  MapPin,
   Maximize2,
   Minus,
   MousePointerClick,
@@ -23,6 +25,10 @@ import {
   TILE_LAYERS,
 } from '../config/constants';
 import {
+  AppMode,
+  ExploreMarker,
+  ExploreMarkerCategory,
+  ExploreTapAction,
   LatLng,
   MapStyleId,
   PoiCategory,
@@ -40,6 +46,7 @@ import {
 import { formatDistance, formatDuration } from '../utils/format';
 
 interface MapViewProps {
+  appMode: AppMode;
   waypoints: Waypoint[];
   routes: RouteOption[];
   selectedRouteIndex: number;
@@ -90,6 +97,14 @@ interface MapViewProps {
   stageBreakMinutes: number;
   onToggleFocusStage: (index: number) => void;
   onAddStageBreakStop: (stop: StageBreakStopInput) => void;
+  exploreTrack: [number, number][];
+  exploreMarkers: ExploreMarker[];
+  exploreTapAction: ExploreTapAction;
+  exploreFitTrigger: number;
+  focusedExploreMarker: ExploreMarker | null;
+  onClearFocusedExploreMarker: () => void;
+  onRemoveExploreMarker: (markerId: string) => void;
+  onExploreMapClick: (lat: number, lng: number) => void;
 }
 
 const TILE_LAYER_IDS = Object.keys(TILE_LAYERS) as MapStyleId[];
@@ -182,8 +197,46 @@ function createStageBreakIcon(stageNumber: number, color: string): L.DivIcon {
   });
 }
 
+const EXPLORE_CATEGORY_LABELS: Record<ExploreMarkerCategory, string> = {
+  place: 'Lugar marcado',
+  viewpoint: 'Mirador',
+  rest: 'Descanso',
+  food: 'Comida',
+  caution: 'Precaución',
+};
+
+function createExploreMarkerIcon(index: number, category: ExploreMarkerCategory): L.DivIcon {
+  return L.divIcon({
+    className: 'rl-explore-marker-wrapper',
+    html: `<div class="rl-explore-pin ${category}">${index}</div>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    popupAnchor: [0, -15],
+  });
+}
+
+function createExploreEndpointIcon(kind: 'start' | 'end'): L.DivIcon {
+  if (kind === 'start') {
+    return L.divIcon({
+      className: 'rl-explore-marker-wrapper',
+      html: `<div class="rl-explore-start-pin">IN</div>`,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
+      popupAnchor: [0, -14],
+    });
+  }
+  return L.divIcon({
+    className: 'rl-explore-marker-wrapper',
+    html: `<div class="rl-explore-end-pin"></div>`,
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+    popupAnchor: [0, -10],
+  });
+}
+
 export const MapView: React.FC<MapViewProps> = React.memo(
   ({
+    appMode,
     waypoints,
     routes,
     selectedRouteIndex,
@@ -234,6 +287,14 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     stageBreakMinutes,
     onToggleFocusStage,
     onAddStageBreakStop,
+    exploreTrack,
+    exploreMarkers,
+    exploreTapAction,
+    exploreFitTrigger,
+    focusedExploreMarker,
+    onClearFocusedExploreMarker,
+    onRemoveExploreMarker,
+    onExploreMapClick,
   }) => {
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<L.Map | null>(null);
@@ -244,18 +305,30 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     const trafficSegmentLayerRef = useRef<L.LayerGroup | null>(null);
     const trafficIncidentLayerRef = useRef<L.LayerGroup | null>(null);
     const trafficMarkersByIdRef = useRef<Map<string, L.Marker>>(new Map());
-    const liveTrackLayerRef = useRef<L.LayerGroup | null>(null);
+    const liveTrackPolylineRef = useRef<L.Polyline | null>(null);
+    const exploreHaloPolylineRef = useRef<L.Polyline | null>(null);
+    const exploreMainPolylineRef = useRef<L.Polyline | null>(null);
+    const exploreEndpointLayerRef = useRef<L.LayerGroup | null>(null);
+    const exploreMarkerLayerRef = useRef<L.LayerGroup | null>(null);
+    const exploreMarkersByIdRef = useRef<Map<string, L.Marker>>(new Map());
     const poiLayerRef = useRef<L.LayerGroup | null>(null);
     const poiMarkersByIdRef = useRef<Map<string, L.Marker>>(new Map());
     const markerLayerRef = useRef<L.LayerGroup | null>(null);
     const focusLayerRef = useRef<L.LayerGroup | null>(null);
-    const userLayerRef = useRef<L.LayerGroup | null>(null);
+    const userDotRef = useRef<L.CircleMarker | null>(null);
+    const userAlertRingRef = useRef<L.CircleMarker | null>(null);
 
     const [mapStyle, setMapStyle] = useState<MapStyleId>('osm');
     const [layerMenuOpen, setLayerMenuOpen] = useState(false);
 
+    const appModeRef = useRef(appMode);
+    appModeRef.current = appMode;
     const onMapClickRef = useRef(onMapClick);
     onMapClickRef.current = onMapClick;
+    const onExploreMapClickRef = useRef(onExploreMapClick);
+    onExploreMapClickRef.current = onExploreMapClick;
+    const onRemoveExploreMarkerRef = useRef(onRemoveExploreMarker);
+    onRemoveExploreMarkerRef.current = onRemoveExploreMarker;
     const onCenterChangeRef = useRef(onCenterChange);
     onCenterChangeRef.current = onCenterChange;
     const onMarkerDragEndRef = useRef(onMarkerDragEnd);
@@ -270,6 +343,23 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     onToggleFocusStageRef.current = onToggleFocusStage;
     const onAddStageBreakStopRef = useRef(onAddStageBreakStop);
     onAddStageBreakStopRef.current = onAddStageBreakStop;
+
+    const flyToWithSidebarOffset = useCallback(
+      (lat: number, lng: number, minZoom = 15) => {
+        const map = mapRef.current;
+        if (!map) return;
+        const targetZoom = Math.max(map.getZoom(), minZoom);
+        const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT_PX;
+        if (isDesktop && sidebarOpen) {
+          const point = map.project([lat, lng], targetZoom);
+          const offsetCenter = map.unproject(L.point(point.x - 210, point.y), targetZoom);
+          map.flyTo(offsetCenter, targetZoom, { duration: 0.65 });
+        } else {
+          map.flyTo([lat, lng], targetZoom, { duration: 0.65 });
+        }
+      },
+      [sidebarOpen]
+    );
 
     // Initialize Leaflet map once
     useEffect(() => {
@@ -288,16 +378,20 @@ export const MapView: React.FC<MapViewProps> = React.memo(
 
       routeLayerRef.current = L.layerGroup().addTo(map);
       trafficSegmentLayerRef.current = L.layerGroup().addTo(map);
-      liveTrackLayerRef.current = L.layerGroup().addTo(map);
+      exploreEndpointLayerRef.current = L.layerGroup().addTo(map);
+      exploreMarkerLayerRef.current = L.layerGroup().addTo(map);
       poiLayerRef.current = L.layerGroup().addTo(map);
       stageBreakLayerRef.current = L.layerGroup().addTo(map);
       trafficIncidentLayerRef.current = L.layerGroup().addTo(map);
       markerLayerRef.current = L.layerGroup().addTo(map);
       focusLayerRef.current = L.layerGroup().addTo(map);
-      userLayerRef.current = L.layerGroup().addTo(map);
 
       map.on('click', (e: L.LeafletMouseEvent) => {
-        onMapClickRef.current(e.latlng.lat, e.latlng.lng);
+        if (appModeRef.current === 'explore') {
+          onExploreMapClickRef.current(e.latlng.lat, e.latlng.lng);
+        } else {
+          onMapClickRef.current(e.latlng.lat, e.latlng.lng);
+        }
       });
 
       map.on('moveend', () => {
@@ -316,6 +410,11 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         mapRef.current = null;
         tileLayerRef.current = null;
         trafficTileLayerRef.current = null;
+        liveTrackPolylineRef.current = null;
+        exploreHaloPolylineRef.current = null;
+        exploreMainPolylineRef.current = null;
+        userDotRef.current = null;
+        userAlertRingRef.current = null;
       };
     }, []);
 
@@ -345,13 +444,13 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       return () => window.clearTimeout(timer);
     }, [sidebarOpen]);
 
-    // Draw route polylines
+    // Draw route polylines (Route Mode only)
     useEffect(() => {
       const group = routeLayerRef.current;
       if (!group) return;
       group.clearLayers();
 
-      if (routes.length === 0) return;
+      if (appMode !== 'route' || routes.length === 0) return;
 
       routes.forEach((route, idx) => {
         if (idx === selectedRouteIndex) return;
@@ -433,6 +532,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         }
       }
     }, [
+      appMode,
       routes,
       selectedRouteIndex,
       mapStyle,
@@ -450,7 +550,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       if (!group) return;
       group.clearLayers();
 
-      if (!showStagesOnMap || routeStages.length <= 1) return;
+      if (appMode !== 'route' || !showStagesOnMap || routeStages.length <= 1) return;
 
       routeStages.forEach((stage) => {
         if (!stage.hasSuggestedBreakAfter || !stage.suggestedBreakLocation) return;
@@ -504,7 +604,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         marker.bindPopup(popupEl);
         marker.addTo(group);
       });
-    }, [showStagesOnMap, routeStages, stageBreakMinutes]);
+    }, [appMode, showStagesOnMap, routeStages, stageBreakMinutes]);
 
     // Fit map bounds onto focused 2-3 hour stage when clicked
     useEffect(() => {
@@ -551,7 +651,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       if (!group) return;
       group.clearLayers();
 
-      if (!trafficLayerEnabled || tomtomTileUrl || trafficRouteSegments.length === 0) return;
+      if (appMode !== 'route' || !trafficLayerEnabled || tomtomTileUrl || trafficRouteSegments.length === 0) return;
 
       const showingStages = showStagesOnMap && routeStages.length > 1;
       trafficRouteSegments.forEach((seg) => {
@@ -566,7 +666,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         line.bindTooltip(seg.reason, { sticky: true, direction: 'top' });
         line.addTo(group);
       });
-    }, [trafficLayerEnabled, tomtomTileUrl, trafficRouteSegments, showStagesOnMap, routeStages.length]);
+    }, [appMode, trafficLayerEnabled, tomtomTileUrl, trafficRouteSegments, showStagesOnMap, routeStages.length]);
 
     // Traffic & road-weather incident markers
     useEffect(() => {
@@ -575,7 +675,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       group.clearLayers();
       trafficMarkersByIdRef.current.clear();
 
-      if (!trafficLayerEnabled || trafficIncidents.length === 0) return;
+      if (appMode !== 'route' || !trafficLayerEnabled || trafficIncidents.length === 0) return;
 
       trafficIncidents.forEach((inc) => {
         const marker = L.marker([inc.lat, inc.lng], {
@@ -608,27 +708,14 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         marker.addTo(group);
         trafficMarkersByIdRef.current.set(inc.id, marker);
       });
-    }, [trafficLayerEnabled, trafficIncidents, onClearFocusedTrafficIncident]);
+    }, [appMode, trafficLayerEnabled, trafficIncidents, onClearFocusedTrafficIncident]);
 
     // Fly to focused traffic/weather incident
     useEffect(() => {
       const map = mapRef.current;
-      if (!map || !focusedTrafficIncident) return;
+      if (!map || !focusedTrafficIncident || appMode !== 'route') return;
 
-      const targetZoom = Math.max(map.getZoom(), 14);
-      const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT_PX;
-      if (isDesktop && sidebarOpen) {
-        const point = map.project(
-          [focusedTrafficIncident.lat, focusedTrafficIncident.lng],
-          targetZoom
-        );
-        const offsetCenter = map.unproject(L.point(point.x - 210, point.y), targetZoom);
-        map.flyTo(offsetCenter, targetZoom, { duration: 0.65 });
-      } else {
-        map.flyTo([focusedTrafficIncident.lat, focusedTrafficIncident.lng], targetZoom, {
-          duration: 0.65,
-        });
-      }
+      flyToWithSidebarOffset(focusedTrafficIncident.lat, focusedTrafficIncident.lng, 14);
 
       const existing = trafficMarkersByIdRef.current.get(focusedTrafficIncident.id);
       if (existing) {
@@ -647,13 +734,15 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           )
           .openOn(map);
       }
-    }, [focusedTrafficIncident, sidebarOpen]);
+    }, [appMode, focusedTrafficIncident, flyToWithSidebarOffset]);
 
-    // Draw draggable waypoint markers
+    // Draw draggable waypoint markers (Route Mode only)
     useEffect(() => {
       const group = markerLayerRef.current;
       if (!group) return;
       group.clearLayers();
+
+      if (appMode !== 'route') return;
 
       waypoints.forEach((w, idx) => {
         if (w.lat === null || w.lng === null) return;
@@ -717,7 +806,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
 
         marker.addTo(group);
       });
-    }, [waypoints]);
+    }, [appMode, waypoints]);
 
     const fitMapToCurrentRoute = useCallback(() => {
       const map = mapRef.current;
@@ -726,6 +815,24 @@ export const MapView: React.FC<MapViewProps> = React.memo(
       const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT_PX;
       const paddingTopLeft: [number, number] = isDesktop && sidebarOpen ? [430, 56] : [36, 64];
       const paddingBottomRight: [number, number] = [44, 56];
+
+      if (appMode === 'explore') {
+        const explorePoints: [number, number][] = [
+          ...exploreTrack,
+          ...exploreMarkers.map((m) => [m.lat, m.lng] as [number, number]),
+        ];
+        if (explorePoints.length === 1) {
+          map.flyTo(explorePoints[0], 15, { duration: 0.7 });
+        } else if (explorePoints.length > 1) {
+          map.fitBounds(L.latLngBounds(explorePoints), {
+            paddingTopLeft,
+            paddingBottomRight,
+            maxZoom: 16,
+            animate: true,
+          });
+        }
+        return;
+      }
 
       const activeRoute = routes[selectedRouteIndex] ?? routes[0];
       if (activeRoute && activeRoute.geometry.length > 1) {
@@ -753,24 +860,29 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           animate: true,
         });
       }
-    }, [routes, selectedRouteIndex, sidebarOpen, waypoints]);
+    }, [appMode, exploreMarkers, exploreTrack, routes, selectedRouteIndex, sidebarOpen, waypoints]);
 
     const fitMapRef = useRef(fitMapToCurrentRoute);
     fitMapRef.current = fitMapToCurrentRoute;
 
     useEffect(() => {
-      if (fitTrigger === 0) return;
+      if (fitTrigger === 0 || appMode !== 'route') return;
       fitMapRef.current();
-    }, [fitTrigger]);
+    }, [fitTrigger, appMode]);
 
-    // Highlight focused turn-by-turn step
+    useEffect(() => {
+      if (exploreFitTrigger === 0 || appMode !== 'explore') return;
+      fitMapRef.current();
+    }, [exploreFitTrigger, appMode]);
+
+    // Highlight focused turn-by-turn step (Route Mode only)
     useEffect(() => {
       const group = focusLayerRef.current;
       const map = mapRef.current;
       if (!group || !map) return;
       group.clearLayers();
 
-      if (!focusedStep) return;
+      if (appMode !== 'route' || !focusedStep) return;
 
       const { lat, lng } = focusedStep.location;
       const marker = L.marker([lat, lng], {
@@ -795,40 +907,195 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         onClearFocusedStep();
       });
 
-      const targetZoom = Math.max(map.getZoom(), 15);
-      const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT_PX;
-      if (isDesktop && sidebarOpen) {
-        const point = map.project([lat, lng], targetZoom);
-        const offsetCenter = map.unproject(L.point(point.x - 210, point.y), targetZoom);
-        map.flyTo(offsetCenter, targetZoom, { duration: 0.65 });
-      } else {
-        map.flyTo([lat, lng], targetZoom, { duration: 0.65 });
-      }
-    }, [focusedStep, onClearFocusedStep, sidebarOpen]);
+      flyToWithSidebarOffset(lat, lng, 15);
+    }, [appMode, focusedStep, onClearFocusedStep, flyToWithSidebarOffset]);
 
-    // Draw live driven breadcrumb trail
+    // Draw live driven breadcrumb trail (in-place update avoids SVG churn)
     useEffect(() => {
-      const group = liveTrackLayerRef.current;
+      const map = mapRef.current;
+      if (!map) return;
+
+      if (appMode !== 'route' || liveTrack.length < 2) {
+        if (liveTrackPolylineRef.current) {
+          liveTrackPolylineRef.current.remove();
+          liveTrackPolylineRef.current = null;
+        }
+        return;
+      }
+
+      if (!liveTrackPolylineRef.current) {
+        liveTrackPolylineRef.current = L.polyline(liveTrack, {
+          color: '#2563eb',
+          weight: 5,
+          opacity: 0.9,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(map);
+      } else {
+        liveTrackPolylineRef.current.setLatLngs(liveTrack);
+      }
+    }, [appMode, liveTrack]);
+
+    // Draw Exploration Mode path polyline + start/end pins (in-place polyline update)
+    useEffect(() => {
+      const map = mapRef.current;
+      const endpointGroup = exploreEndpointLayerRef.current;
+      if (!map || !endpointGroup) return;
+
+      endpointGroup.clearLayers();
+
+      if (appMode !== 'explore' || exploreTrack.length === 0) {
+        if (exploreHaloPolylineRef.current) {
+          exploreHaloPolylineRef.current.remove();
+          exploreHaloPolylineRef.current = null;
+        }
+        if (exploreMainPolylineRef.current) {
+          exploreMainPolylineRef.current.remove();
+          exploreMainPolylineRef.current = null;
+        }
+        return;
+      }
+
+      if (exploreTrack.length >= 2) {
+        const haloColor = mapStyle === 'dark' ? '#0f172a' : '#ffffff';
+        if (!exploreHaloPolylineRef.current) {
+          exploreHaloPolylineRef.current = L.polyline(exploreTrack, {
+            color: haloColor,
+            weight: 10,
+            opacity: 0.92,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(map);
+        } else {
+          exploreHaloPolylineRef.current.setStyle({ color: haloColor });
+          exploreHaloPolylineRef.current.setLatLngs(exploreTrack);
+        }
+
+        if (!exploreMainPolylineRef.current) {
+          exploreMainPolylineRef.current = L.polyline(exploreTrack, {
+            color: '#d97706',
+            weight: 5.5,
+            opacity: 0.96,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(map);
+        } else {
+          exploreMainPolylineRef.current.setLatLngs(exploreTrack);
+        }
+      } else {
+        if (exploreHaloPolylineRef.current) {
+          exploreHaloPolylineRef.current.remove();
+          exploreHaloPolylineRef.current = null;
+        }
+        if (exploreMainPolylineRef.current) {
+          exploreMainPolylineRef.current.remove();
+          exploreMainPolylineRef.current = null;
+        }
+      }
+
+      const startPoint = exploreTrack[0];
+      L.marker(startPoint, {
+        icon: createExploreEndpointIcon('start'),
+        zIndexOffset: 240,
+      })
+        .bindTooltip('Inicio de exploración')
+        .addTo(endpointGroup);
+
+      if (exploreTrack.length > 1) {
+        const endPoint = exploreTrack[exploreTrack.length - 1];
+        L.marker(endPoint, {
+          icon: createExploreEndpointIcon('end'),
+          zIndexOffset: 260,
+        })
+          .bindTooltip('Último punto marcado')
+          .addTo(endpointGroup);
+      }
+    }, [appMode, exploreTrack, mapStyle]);
+
+    // Draw Exploration Mode checkpoint markers
+    useEffect(() => {
+      const group = exploreMarkerLayerRef.current;
       if (!group) return;
       group.clearLayers();
+      exploreMarkersByIdRef.current.clear();
 
-      if (liveTrack.length < 2) return;
+      if (appMode !== 'explore' || exploreMarkers.length === 0) return;
 
-      L.polyline(liveTrack, {
-        color: '#2563eb',
-        weight: 5,
-        opacity: 0.9,
-        lineCap: 'round',
-        lineJoin: 'round',
-      }).addTo(group);
-    }, [liveTrack]);
+      exploreMarkers.forEach((item, idx) => {
+        const marker = L.marker([item.lat, item.lng], {
+          icon: createExploreMarkerIcon(idx + 1, item.category),
+          zIndexOffset: 340,
+        });
 
-    // Draw POI markers (nearest parking, fuel stations, restaurants, hotels)
+        const popupEl = document.createElement('div');
+        popupEl.className = 'rl-popup';
+
+        const roleEl = document.createElement('div');
+        roleEl.className = 'rl-popup-role';
+        roleEl.textContent = `${EXPLORE_CATEGORY_LABELS[item.category]} · #${idx + 1}`;
+        popupEl.appendChild(roleEl);
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'rl-popup-title';
+        titleEl.textContent = item.name;
+        popupEl.appendChild(titleEl);
+
+        const timeLabel = new Date(item.createdAt).toLocaleTimeString('es-CO', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const distLabel =
+          item.distanceFromStartMeters > 0
+            ? ` · ${formatDistance(item.distanceFromStartMeters)} desde inicio`
+            : '';
+        const hintEl = document.createElement('div');
+        hintEl.className = 'rl-popup-hint';
+        hintEl.textContent = item.note
+          ? `${item.note} (${timeLabel}${distLabel})`
+          : `Marcado a las ${timeLabel}${distLabel}`;
+        popupEl.appendChild(hintEl);
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'rl-popup-remove-btn';
+        removeBtn.textContent = 'Eliminar hito';
+        removeBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          marker.closePopup();
+          onRemoveExploreMarkerRef.current(item.id);
+        });
+        popupEl.appendChild(removeBtn);
+
+        marker.bindPopup(popupEl);
+        marker.on('popupclose', () => {
+          onClearFocusedExploreMarker();
+        });
+
+        marker.addTo(group);
+        exploreMarkersByIdRef.current.set(item.id, marker);
+      });
+    }, [appMode, exploreMarkers, onClearFocusedExploreMarker]);
+
+    // Fly to focused exploration marker
+    useEffect(() => {
+      if (appMode !== 'explore' || !focusedExploreMarker) return;
+      flyToWithSidebarOffset(focusedExploreMarker.lat, focusedExploreMarker.lng, 15);
+      const existing = exploreMarkersByIdRef.current.get(focusedExploreMarker.id);
+      if (existing) {
+        existing.openPopup();
+      }
+    }, [appMode, focusedExploreMarker, flyToWithSidebarOffset]);
+
+    // Draw POI markers (Route Mode only)
     useEffect(() => {
       const group = poiLayerRef.current;
       if (!group) return;
       group.clearLayers();
       poiMarkersByIdRef.current.clear();
+
+      if (appMode !== 'route') return;
 
       pois.forEach((poi) => {
         const marker = L.marker([poi.lat, poi.lng], {
@@ -865,22 +1132,14 @@ export const MapView: React.FC<MapViewProps> = React.memo(
         marker.addTo(group);
         poiMarkersByIdRef.current.set(poi.id, marker);
       });
-    }, [pois, onClearFocusedPoi]);
+    }, [appMode, pois, onClearFocusedPoi]);
 
     // Fly to focused POI and open its popup
     useEffect(() => {
       const map = mapRef.current;
-      if (!map || !focusedPoi) return;
+      if (!map || !focusedPoi || appMode !== 'route') return;
 
-      const targetZoom = Math.max(map.getZoom(), 15);
-      const isDesktop = window.innerWidth >= DESKTOP_BREAKPOINT_PX;
-      if (isDesktop && sidebarOpen) {
-        const point = map.project([focusedPoi.lat, focusedPoi.lng], targetZoom);
-        const offsetCenter = map.unproject(L.point(point.x - 210, point.y), targetZoom);
-        map.flyTo(offsetCenter, targetZoom, { duration: 0.65 });
-      } else {
-        map.flyTo([focusedPoi.lat, focusedPoi.lng], targetZoom, { duration: 0.65 });
-      }
+      flyToWithSidebarOffset(focusedPoi.lat, focusedPoi.lng, 15);
 
       const existingMarker = poiMarkersByIdRef.current.get(focusedPoi.id);
       if (existingMarker) {
@@ -898,61 +1157,93 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           )
           .openOn(map);
       }
-    }, [focusedPoi, sidebarOpen]);
+    }, [appMode, focusedPoi, flyToWithSidebarOffset]);
 
-    // Show user GPS dot & optionally follow live position
+    // Show user GPS dot & optionally follow live position (reuses CircleMarker instances in-place)
     useEffect(() => {
-      const group = userLayerRef.current;
       const map = mapRef.current;
-      if (!group || !map) return;
-      group.clearLayers();
+      if (!map) return;
 
-      if (!userLocation) return;
-
-      if (isOffRouteAlert) {
-        L.circleMarker([userLocation.lat, userLocation.lng], {
-          radius: 17,
-          color: '#dc2626',
-          weight: 2,
-          fillColor: '#ef4444',
-          fillOpacity: 0.22,
-          interactive: false,
-        }).addTo(group);
+      if (!userLocation) {
+        if (userAlertRingRef.current) {
+          userAlertRingRef.current.remove();
+          userAlertRingRef.current = null;
+        }
+        if (userDotRef.current) {
+          userDotRef.current.remove();
+          userDotRef.current = null;
+        }
+        return;
       }
 
-      L.circleMarker([userLocation.lat, userLocation.lng], {
-        radius: 9,
-        color: '#ffffff',
-        weight: 3,
-        fillColor: isOffRouteAlert ? '#dc2626' : '#2563eb',
-        fillOpacity: 1,
-      })
-        .bindTooltip(isOffRouteAlert ? '¡Fuera de rumbo!' : 'Tu ubicación actual')
-        .addTo(group);
+      const latlng: [number, number] = [userLocation.lat, userLocation.lng];
+      const showAlert = appMode === 'route' && isOffRouteAlert;
+
+      if (showAlert) {
+        if (!userAlertRingRef.current) {
+          userAlertRingRef.current = L.circleMarker(latlng, {
+            radius: 17,
+            color: '#dc2626',
+            weight: 2,
+            fillColor: '#ef4444',
+            fillOpacity: 0.22,
+            interactive: false,
+          }).addTo(map);
+        } else {
+          userAlertRingRef.current.setLatLng(latlng);
+        }
+      } else if (userAlertRingRef.current) {
+        userAlertRingRef.current.remove();
+        userAlertRingRef.current = null;
+      }
+
+      const dotFill = showAlert ? '#dc2626' : appMode === 'explore' ? '#d97706' : '#2563eb';
+      const tooltipText = showAlert ? '¡Fuera de rumbo!' : 'Tu ubicación actual';
+
+      if (!userDotRef.current) {
+        userDotRef.current = L.circleMarker(latlng, {
+          radius: 9,
+          color: '#ffffff',
+          weight: 3,
+          fillColor: dotFill,
+          fillOpacity: 1,
+        })
+          .bindTooltip(tooltipText)
+          .addTo(map);
+      } else {
+        userDotRef.current.setLatLng(latlng);
+        userDotRef.current.setStyle({ fillColor: dotFill });
+        userDotRef.current.setTooltipContent(tooltipText);
+      }
 
       if (followUser) {
         const targetZoom = Math.max(map.getZoom(), 15);
-        map.panTo([userLocation.lat, userLocation.lng], { animate: true, duration: 0.5 });
+        map.panTo(latlng, { animate: true, duration: 0.5 });
         if (map.getZoom() < 14) {
           map.setZoom(targetZoom, { animate: true });
         }
       }
-    }, [userLocation, followUser, isOffRouteAlert]);
+    }, [appMode, userLocation, followUser, isOffRouteAlert]);
 
     const validWaypointsCount = useMemo(
       () => waypoints.filter((w) => w.lat !== null && w.lng !== null).length,
       [waypoints]
     );
 
+    const hasExploreContent = exploreTrack.length > 0 || exploreMarkers.length > 0;
+    const isCrosshairActive =
+      (appMode === 'route' && Boolean(pickingWaypointLabel)) ||
+      (appMode === 'explore' && exploreTapAction !== 'off');
+
     return (
       <div
-        className={`map-shell ${pickingWaypointLabel ? 'is-picking' : ''} ${
+        className={`map-shell ${isCrosshairActive ? 'is-picking' : ''} ${
           TILE_LAYERS[mapStyle].darkFilter ? 'map-dark-tiles' : ''
         } ${sidebarOpen ? 'has-sidebar' : ''}`}
       >
         <div ref={mapContainerRef} className="leaflet-host" />
 
-        {pickingWaypointLabel && (
+        {appMode === 'route' && pickingWaypointLabel && (
           <div className="map-picking-banner">
             <MousePointerClick size={16} />
             <span>
@@ -969,7 +1260,24 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           </div>
         )}
 
-        {!pickingWaypointLabel && validWaypointsCount === 0 && (
+        {appMode === 'explore' && exploreTapAction !== 'off' && (
+          <div className="map-picking-banner map-explore-banner">
+            {exploreTapAction === 'path' ? <Footprints size={15} /> : <MapPin size={15} />}
+            <span>
+              {exploreTapAction === 'path' ? (
+                <>
+                  Modo exploración: toca el mapa para <strong>marcar tu camino</strong>
+                </>
+              ) : (
+                <>
+                  Modo exploración: toca el mapa para <strong>guardar un hito</strong>
+                </>
+              )}
+            </span>
+          </div>
+        )}
+
+        {appMode === 'route' && !pickingWaypointLabel && validWaypointsCount === 0 && (
           <div className="map-hint-pill">
             <MousePointerClick size={14} />
             <span>
@@ -1043,15 +1351,17 @@ export const MapView: React.FC<MapViewProps> = React.memo(
             <Crosshair size={18} />
           </button>
 
-          <button
-            type="button"
-            className="map-ctrl-btn"
-            onClick={onShareMyLocation}
-            title="Compartir mi ubicación como destino"
-            aria-label="Compartir mi ubicación como destino"
-          >
-            <Share2 size={17} />
-          </button>
+          {appMode === 'route' && (
+            <button
+              type="button"
+              className="map-ctrl-btn"
+              onClick={onShareMyLocation}
+              title="Compartir mi ubicación como destino"
+              aria-label="Compartir mi ubicación como destino"
+            >
+              <Share2 size={17} />
+            </button>
+          )}
 
           <button
             type="button"
@@ -1070,19 +1380,19 @@ export const MapView: React.FC<MapViewProps> = React.memo(
             <TrafficCone size={18} />
           </button>
 
-          {validWaypointsCount > 0 && (
+          {(appMode === 'route' ? validWaypointsCount > 0 : hasExploreContent) && (
             <button
               type="button"
               className="map-ctrl-btn"
               onClick={fitMapToCurrentRoute}
-              title="Ver toda la ruta"
-              aria-label="Ver toda la ruta"
+              title={appMode === 'explore' ? 'Ver todo el camino marcado' : 'Ver toda la ruta'}
+              aria-label={appMode === 'explore' ? 'Ver todo el camino marcado' : 'Ver toda la ruta'}
             >
               <Maximize2 size={17} />
             </button>
           )}
 
-          {routes.length > 0 && (
+          {appMode === 'route' && routes.length > 0 && (
             <>
               <button
                 type="button"

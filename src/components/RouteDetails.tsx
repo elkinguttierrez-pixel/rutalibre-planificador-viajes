@@ -1,20 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowUp,
   ChevronDown,
   ChevronUp,
   Clock,
-  CornerUpLeft,
-  CornerUpRight,
   Download,
   ExternalLink,
-  Flag,
   Fuel,
   Map as MapIcon,
   Navigation,
-  RotateCcw,
   Route as RouteIcon,
   Share2,
+  Square,
+  Volume2,
 } from 'lucide-react';
 import {
   PoiPlace,
@@ -24,11 +21,13 @@ import {
   StageBreakStopInput,
   StageTargetHours,
   VehicleAutonomyStats,
+  VoiceNavigationState,
   Waypoint,
 } from '../types';
 import { buildGoogleMapsUrl, buildWazeUrl, downloadGpx } from '../utils/export';
 import { calculateEta, formatDistance, formatDuration } from '../utils/format';
 import { formatDecimal, formatWholeKm } from '../utils/fuel';
+import { ManeuverIcon } from './ManeuverIcon';
 import { RoutePoisSection } from './RoutePoisSection';
 import { RouteStagesSection } from './RouteStagesSection';
 
@@ -41,6 +40,9 @@ interface RouteDetailsProps {
   onChangeDepartureTime: (value: string) => void;
   focusedStepId: string | null;
   onSelectStep: (step: RouteStep) => void;
+  voice: VoiceNavigationState;
+  onToggleReadAll: () => void;
+  onSpeakStep: (step: RouteStep) => void;
   onShareLink: () => void;
   vehicleStats: VehicleAutonomyStats;
   onOpenVehicleTab: () => void;
@@ -77,15 +79,6 @@ interface RouteDetailsProps {
   onApplyStageBreaks: (stops: StageBreakStopInput[]) => void;
 }
 
-function ManeuverIcon({ type, modifier }: { type: string; modifier?: string }) {
-  if (type === 'arrive') return <Flag size={15} />;
-  if (type === 'depart') return <Navigation size={15} />;
-  if (modifier === 'uturn') return <RotateCcw size={15} />;
-  if (modifier?.includes('left')) return <CornerUpLeft size={15} />;
-  if (modifier?.includes('right')) return <CornerUpRight size={15} />;
-  return <ArrowUp size={15} />;
-}
-
 export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
   ({
     waypoints,
@@ -96,6 +89,9 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
     onChangeDepartureTime,
     focusedStepId,
     onSelectStep,
+    voice,
+    onToggleReadAll,
+    onSpeakStep,
     onShareLink,
     vehicleStats,
     onOpenVehicleTab,
@@ -408,17 +404,55 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
         </div>
 
         <div className="directions-box">
-          <button
-            type="button"
-            className="directions-toggle"
-            aria-expanded={directionsOpen}
-            onClick={() => setDirectionsOpen((prev) => !prev)}
-          >
-            <span className="directions-toggle-title">
-              Indicaciones paso a paso ({totalStepsCount})
-            </span>
-            {directionsOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </button>
+          <div className="directions-header-bar">
+            <button
+              type="button"
+              className="directions-toggle"
+              aria-expanded={directionsOpen}
+              onClick={() => setDirectionsOpen((prev) => !prev)}
+            >
+              <span className="directions-toggle-title">
+                Indicaciones paso a paso ({totalStepsCount})
+              </span>
+              {directionsOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+
+            {voice.supported && totalStepsCount > 0 && (
+              <button
+                type="button"
+                className={`directions-voice-btn ${voice.isReadingAll ? 'active' : ''}`}
+                onClick={() => {
+                  if (!voice.isReadingAll) {
+                    setDirectionsOpen(true);
+                  }
+                  onToggleReadAll();
+                }}
+                title={
+                  voice.isReadingAll
+                    ? 'Detener lectura en voz alta'
+                    : 'Leer todas las indicaciones en voz alta'
+                }
+                aria-label={
+                  voice.isReadingAll
+                    ? 'Detener lectura en voz alta'
+                    : 'Leer todas las indicaciones en voz alta'
+                }
+                aria-pressed={voice.isReadingAll}
+              >
+                {voice.isReadingAll ? (
+                  <>
+                    <Square size={11} fill="currentColor" />
+                    <span>Detener</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 size={14} />
+                    <span>Leer voz</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
 
           {directionsOpen && (
             <div className="directions-list">
@@ -430,29 +464,50 @@ export const RouteDetails: React.FC<RouteDetailsProps> = React.memo(
                       {validWaypoints[legIdx + 1]?.shortName}
                     </div>
                   )}
-                  {leg.steps.map((step) => (
-                    <button
-                      key={step.id}
-                      type="button"
-                      className={`direction-step ${focusedStepId === step.id ? 'active' : ''}`}
-                      onClick={() => onSelectStep(step)}
-                    >
-                      <span className="step-icon">
-                        <ManeuverIcon
-                          type={step.maneuverType}
-                          modifier={step.maneuverModifier}
-                        />
-                      </span>
-                      <span className="step-content">
-                        <span className="step-instruction">{step.instruction}</span>
-                        {step.distance > 0 && (
-                          <span className="step-distance">
-                            {formatDistance(step.distance)} · {formatDuration(step.duration)}
+                  {leg.steps.map((step) => {
+                    const isSpeakingStep = voice.speakingStepId === step.id;
+                    return (
+                      <div
+                        key={step.id}
+                        className={`direction-step-row ${
+                          focusedStepId === step.id ? 'active' : ''
+                        } ${isSpeakingStep ? 'speaking' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="direction-step"
+                          onClick={() => onSelectStep(step)}
+                        >
+                          <span className="step-icon">
+                            <ManeuverIcon
+                              type={step.maneuverType}
+                              modifier={step.maneuverModifier}
+                            />
                           </span>
+                          <span className="step-content">
+                            <span className="step-instruction">{step.instruction}</span>
+                            {step.distance > 0 && (
+                              <span className="step-distance">
+                                {formatDistance(step.distance)} · {formatDuration(step.duration)}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+
+                        {voice.supported && (
+                          <button
+                            type="button"
+                            className={`step-speak-btn ${isSpeakingStep ? 'speaking' : ''}`}
+                            onClick={() => onSpeakStep(step)}
+                            title="Escuchar esta indicación"
+                            aria-label={`Escuchar: ${step.instruction}`}
+                          >
+                            <Volume2 size={14} />
+                          </button>
                         )}
-                      </span>
-                    </button>
-                  ))}
+                      </div>
+                    );
+                  })}
                 </div>
               ))}
             </div>

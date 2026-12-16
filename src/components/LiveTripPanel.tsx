@@ -19,7 +19,12 @@ import {
   X,
 } from 'lucide-react';
 import { OFF_ROUTE_ALERT_DELAY_SECONDS } from '../hooks/useOffRouteAlert';
-import { LiveTripSnapshot, OffRouteState, VehicleAutonomyStats } from '../types';
+import {
+  LiveTripSnapshot,
+  OffRouteState,
+  VehicleAutonomyStats,
+  VoiceNavigationState,
+} from '../types';
 import { formatDistance } from '../utils/format';
 import { formatWholeKm } from '../utils/fuel';
 import {
@@ -27,16 +32,20 @@ import {
   formatSpeedKmh,
   formatTripKilometers,
 } from '../utils/geo';
+import { ManeuverIcon } from './ManeuverIcon';
 
 interface LiveTripPanelProps {
   trip: LiveTripSnapshot;
   offRoute: OffRouteState;
+  voice: VoiceNavigationState;
   destinationName?: string;
   plannedDistanceMeters?: number;
   intermediateStopsCount?: number;
   vehicleStats: VehicleAutonomyStats;
   followUser: boolean;
   onToggleFollow: () => void;
+  onToggleVoice: () => void;
+  onSpeakCurrentInstruction: () => void;
   onStart: () => void;
   onStartNewTrip?: () => void;
   onPause: () => void;
@@ -53,12 +62,15 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
   ({
     trip,
     offRoute,
+    voice,
     destinationName,
     plannedDistanceMeters,
     intermediateStopsCount = 0,
     vehicleStats,
     followUser,
     onToggleFollow,
+    onToggleVoice,
+    onSpeakCurrentInstruction,
     onStart,
     onStartNewTrip,
     onPause,
@@ -80,14 +92,32 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
             <div>
               <div className="live-launch-title">Modo viaje en vivo</div>
               <div className="live-launch-sub">
-                Velocidad, tiempo y kilómetros en tiempo real
+                Velocidad, tiempo, km y guía por voz
               </div>
             </div>
           </div>
-          <button type="button" className="btn-start-trip" onClick={onStart}>
-            <Play size={14} fill="currentColor" />
-            <span>Iniciar viaje</span>
-          </button>
+          <div className="live-launch-actions">
+            {voice.supported && (
+              <button
+                type="button"
+                className={`live-voice-chip ${voice.enabled ? 'active' : ''}`}
+                onClick={onToggleVoice}
+                title={
+                  voice.enabled
+                    ? 'Guía por voz activa · clic para silenciar'
+                    : 'Activar lectura en voz alta durante el viaje'
+                }
+                aria-label={voice.enabled ? 'Silenciar guía por voz' : 'Activar guía por voz'}
+                aria-pressed={voice.enabled}
+              >
+                {voice.enabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              </button>
+            )}
+            <button type="button" className="btn-start-trip" onClick={onStart}>
+              <Play size={14} fill="currentColor" />
+              <span>Iniciar viaje</span>
+            </button>
+          </div>
         </section>
       );
     }
@@ -212,6 +242,25 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
               {trip.accuracyMeters !== null ? `GPS ±${trip.accuracyMeters} m` : 'Buscando GPS...'}
             </span>
 
+            {voice.supported && (
+              <button
+                type="button"
+                className={`live-voice-btn ${voice.enabled ? 'active' : ''} ${
+                  voice.isSpeaking ? 'speaking' : ''
+                }`}
+                onClick={onToggleVoice}
+                title={
+                  voice.enabled
+                    ? 'Guía por voz activa · clic para silenciar'
+                    : 'Guía por voz silenciada · clic para activar'
+                }
+                aria-label={voice.enabled ? 'Silenciar guía por voz' : 'Activar guía por voz'}
+                aria-pressed={voice.enabled}
+              >
+                {voice.enabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              </button>
+            )}
+
             <button
               type="button"
               className={`live-follow-btn ${followUser ? 'active' : ''}`}
@@ -224,6 +273,50 @@ export const LiveTripPanel: React.FC<LiveTripPanelProps> = React.memo(
             </button>
           </div>
         </div>
+
+        {voice.currentStep && (
+          <div
+            className={`live-nav-banner ${voice.isSpeaking ? 'is-speaking' : ''}`}
+            aria-label="Próxima indicación del viaje"
+          >
+            <div className="live-nav-icon">
+              <ManeuverIcon
+                type={voice.currentStep.maneuverType}
+                modifier={voice.currentStep.maneuverModifier}
+                size={18}
+              />
+            </div>
+            <div className="live-nav-copy">
+              <div className="live-nav-meta">
+                <span className="live-nav-distance">
+                  {voice.distanceToManeuverMeters !== null
+                    ? `En ${formatDistance(voice.distanceToManeuverMeters)}`
+                    : `Indicación ${voice.currentStepIndex + 1} de ${voice.totalSteps}`}
+                </span>
+                {voice.distanceToManeuverMeters !== null && (
+                  <span className="live-nav-step-counter">
+                    Paso {voice.currentStepIndex + 1}/{voice.totalSteps}
+                  </span>
+                )}
+              </div>
+              <div className="live-nav-instruction">{voice.currentStep.instruction}</div>
+              {voice.nextStep && (
+                <div className="live-nav-next">Luego: {voice.nextStep.instruction}</div>
+              )}
+            </div>
+            {voice.supported && (
+              <button
+                type="button"
+                className={`live-nav-speak-btn ${voice.isSpeaking ? 'speaking' : ''}`}
+                onClick={onSpeakCurrentInstruction}
+                title="Leer esta indicación en voz alta"
+                aria-label="Leer esta indicación en voz alta"
+              >
+                <Volume2 size={15} />
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="live-metrics-grid">
           <div className="live-metric-box speed">

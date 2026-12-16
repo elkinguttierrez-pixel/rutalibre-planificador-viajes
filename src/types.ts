@@ -117,6 +117,29 @@ export interface OffRouteState {
   dismissed: boolean;
 }
 
+export interface VoiceNavigationState {
+  /** True when the browser supports Web Speech API speechSynthesis */
+  supported: boolean;
+  /** User preference: voice guidance active in route mode */
+  enabled: boolean;
+  /** True while an utterance is currently being spoken */
+  isSpeaking: boolean;
+  /** True while sequentially reading all route directions aloud */
+  isReadingAll: boolean;
+  /** ID of the RouteStep currently being spoken (if any) */
+  speakingStepId: string | null;
+  /** Index of the active/upcoming RouteStep in the flattened route steps */
+  currentStepIndex: number;
+  /** Total number of steps in the active route */
+  totalSteps: number;
+  /** Upcoming maneuver step (during live trip) or current step being previewed */
+  currentStep: RouteStep | null;
+  /** Step immediately following currentStep (if any) */
+  nextStep: RouteStep | null;
+  /** Live GPS distance in meters to the upcoming maneuver location */
+  distanceToManeuverMeters: number | null;
+}
+
 export interface RefuelEntry {
   id: string;
   date: string;
@@ -287,4 +310,49 @@ export interface StageBreakStopInput {
   name: string;
   label: string;
   dwellMinutes: number;
+}
+
+export type AppMode = 'route' | 'explore';
+
+export type ExploreStatus = 'idle' | 'recording' | 'paused' | 'finished';
+
+export type ExploreTapAction = 'path' | 'marker' | 'off';
+
+export type ExploreMarkerCategory = 'place' | 'viewpoint' | 'rest' | 'food' | 'caution';
+
+export interface ExploreMarker {
+  id: string;
+  lat: number;
+  lng: number;
+  name: string;
+  note?: string;
+  category: ExploreMarkerCategory;
+  createdAt: string;
+  distanceFromStartMeters: number;
+}
+
+export interface ExplorationSnapshot {
+  status: ExploreStatus;
+  speedKmh: number;
+  avgSpeedKmh: number;
+  maxSpeedKmh: number;
+  elapsedSeconds: number;
+  distanceMeters: number;
+  accuracyMeters: number | null;
+  currentPosition: LatLng | null;
+  track: [number, number][];
+  markers: ExploreMarker[];
+  error: string | null;
+}
+
+export interface SavedExploration {
+  id: string;
+  name: string;
+  createdAt: string;
+  distanceMeters: number;
+  elapsedSeconds: number;
+  maxSpeedKmh: number;
+  avgSpeedKmh: number;
+  track: [number, number][];
+  markers: ExploreMarker[];
 }

@@ -279,23 +279,42 @@ export function useTrafficMonitor(
     };
   }, [allIncidents, flowSamples, lastUpdated, mode, routeSegments, tomtomIncidents, weatherPoints]);
 
-  return {
-    trafficLayerEnabled,
-    toggleTrafficLayer,
-    setTrafficLayerEnabled,
-    mode,
-    hasTomTomKey: Boolean(effectiveApiKey),
-    isEnvKey,
-    tomtomTileUrl,
-    loading,
-    validatingKey,
-    error,
-    summary,
-    focusedIncident,
-    setFocusedIncident,
-    clearFocusedIncident,
-    refreshNow,
-    saveApiKey,
-    clearApiKey,
-  };
+  return useMemo(
+    () => ({
+      trafficLayerEnabled,
+      toggleTrafficLayer,
+      setTrafficLayerEnabled,
+      mode,
+      hasTomTomKey: Boolean(effectiveApiKey),
+      isEnvKey,
+      tomtomTileUrl,
+      loading,
+      validatingKey,
+      error,
+      summary,
+      focusedIncident,
+      setFocusedIncident,
+      clearFocusedIncident,
+      refreshNow,
+      saveApiKey,
+      clearApiKey,
+    }),
+    [
+      trafficLayerEnabled,
+      toggleTrafficLayer,
+      mode,
+      effectiveApiKey,
+      isEnvKey,
+      tomtomTileUrl,
+      loading,
+      validatingKey,
+      error,
+      summary,
+      focusedIncident,
+      clearFocusedIncident,
+      refreshNow,
+      saveApiKey,
+      clearApiKey,
+    ]
+  );
 }
